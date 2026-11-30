@@ -1716,6 +1716,16 @@
     const NOTIFS_KEY = "chronosync_admin_notifs_v2";
     const NOTIF_TRASH_KEY = "chronosync_admin_notif_trash_v1";
 
+    // One-time clean start for this browser profile. This clears old local admin records,
+    // but intentionally does not delete anything from a connected server/database.
+    const CLEAN_START_KEY = "chronosync_admin_clean_start_v1";
+    try {
+      if (localStorage.getItem(CLEAN_START_KEY) !== "done") {
+        [ARCHIVE_KEY, MASTER_STUDENTS_KEY, NOTIFS_KEY, NOTIF_TRASH_KEY, "cs_teacher_logs"].forEach((key) => localStorage.removeItem(key));
+        localStorage.setItem(CLEAN_START_KEY, "done");
+      }
+    } catch (_) {}
+
     const SECTIONS = [
       { id: "ITS-2A", name: "BSIT / ITS - 2A", prog: "ITS" },
       { id: "ITS-1B", name: "Techvoc ITS - 1B", prog: "ITS" },
@@ -1727,67 +1737,12 @@
       { id: "SHS-12A", name: "Grade 12 - TVL / ICT", prog: "SHS" }
     ];
 
-    const SAMPLE_TEACHERS = [
-      { id: "TCH-26-001", name: "Engr. Marco D. Santos", prog: "ITS", subject: "Hardware & Breadboard Circuits", room: "Electronics Lab 1", email: "marco.santos.gist@gmail.com" },
-      { id: "TCH-26-002", name: "Prof. Claire V. Mendoza", prog: "ITS", subject: "Web & Node.js Systems", room: "ComLab 1", email: "claire.mendoza.gist@gmail.com" },
-      { id: "TCH-26-003", name: "Chef Rafael A. Villanueva", prog: "HRS", subject: "Culinary & Hospitality Ops", room: "Kitchen Lab A", email: "rafael.villanueva.gist@gmail.com" },
-      { id: "TCH-26-004", name: "Ms. Patricia L. Navarro", prog: "HRS", subject: "Barista & Beverage Service", room: "Cafe Lab B", email: "patricia.navarro.gist@gmail.com" },
-      { id: "TCH-26-005", name: "Mr. Kenneth R. Bautista", prog: "ICT", subject: "Computer Systems Servicing", room: "ComLab 2", email: "kenneth.bautista.gist@gmail.com" },
-      { id: "TCH-26-006", name: "Ms. Angeline M. Ramos", prog: "ICT", subject: "Network & Signal Fundamentals", room: "ComLab 3", email: "angeline.ramos.gist@gmail.com" },
-      { id: "TCH-26-007", name: "Mr. Jerome P. Cruz", prog: "SHS", subject: "Computer Programming (TVL)", room: "SHS Room 201", email: "jerome.cruz.gist@gmail.com" },
-      { id: "TCH-26-008", name: "Mrs. Bianca S. Reyes", prog: "SHS", subject: "Media & Information Literacy", room: "SHS Room 202", email: "bianca.reyes.gist@gmail.com" },
-      { id: "TCH-26-009", name: "Mr. Adrian G. Tolentino", prog: "ITS", subject: "Database & Excel Automation", room: "ComLab 1", email: "adrian.tolentino.gist@gmail.com" },
-      { id: "TCH-26-010", name: "Ms. Carmela F. Aquino", prog: "SHS", subject: "Entrepreneurship & Immersion", room: "SHS Room 204", email: "carmela.aquino.gist@gmail.com" }
-    ];
+    // Fresh installation: no sample faculty records are preloaded.
+    const SAMPLE_TEACHERS = [];
 
+    // Fresh installation: start with an empty master roster (no demo students).
     function buildInitial30StudentsPerProgram() {
-      const firstNames = [
-        "Liam", "Sofia", "Noah", "Chloe", "Ethan", "Hannah", "Lucas", "Mia", "Gabriel", "Ella",
-        "Nathan", "Alyssa", "Daniel", "Bianca", "Joshua", "Zoe", "Caleb", "Jasmine", "Ryan", "Tricia",
-        "Mark", "Janelle", "Kevin", "Katrina", "Paul", "Camille", "Sean", "Dana", "Carlo", "Andrea"
-      ];
-      const lastNames = [
-        "Reyes", "Santos", "Cruz", "Bautista", "Mendoza", "Garcia", "Torres", "Flores", "Ramos", "Castillo",
-        "Villanueva", "Aquino", "Castro", "Rivera", "Gomez", "Gonzales", "Soriano", "Dela Cruz", "Valdez", "Del Rosario",
-        "Hernandez", "Lopez", "Perez", "Morales", "Mercado", "Aguilar", "Navarro", "Salazar", "Ferrer", "Santiago"
-      ];
-
-      const configs = [
-        { prog: "ITS", prefix: "ITS", course: "Techvoc · ITS", secs: ["ITS-2A", "ITS-1B"] },
-        { prog: "HRS", prefix: "HRS", course: "Techvoc · HRS", secs: ["HRS-SETA", "HRS-SETB"] },
-        { prog: "ICT", prefix: "ICT", course: "Techvoc · ICT", secs: ["ICT-3A", "ICT-2B"] },
-        { prog: "SHS", prefix: "SHS", course: "SHS (G11–G12)", secs: ["SHS-11A", "SHS-12A"] }
-      ];
-
-      const list = [];
-      configs.forEach((cfg, cIdx) => {
-        for (let i = 0; i < 30; i++) {
-          const fn = firstNames[(i + cIdx * 3) % firstNames.length];
-          const ln = lastNames[(i * 2 + cIdx) % lastNames.length];
-          const mid = String.fromCharCode(65 + ((i + cIdx) % 24));
-          const fullName = `${fn} ${mid}. ${ln}`;
-          const id = `GIST-26-${cfg.prefix}-${String(i + 1).padStart(3, "0")}`;
-          const slug = `${fn}.${ln}.${cfg.prefix.toLowerCase()}${i + 1}`.toLowerCase().replace(/[^a-z0-9.]/g, "");
-
-          const isReg = i % 4 === 0;
-          const isNotified = !isReg && i % 4 === 1;
-
-          list.push({
-            id,
-            name: fullName,
-            role: "Student",
-            prog: cfg.prog,
-            course: cfg.course,
-            sec: cfg.secs[i % cfg.secs.length],
-            email: `${slug}@gmail.com`,
-            registered: isReg,
-            enrollmentNotified: isNotified,
-            notifiedAt: "",
-            date: toIso(new Date())
-          });
-        }
-      });
-      return list;
+      return [];
     }
 
     let masterStudents = [];
@@ -2117,7 +2072,7 @@
     function loadMasterStudents() {
       try {
         const saved = JSON.parse(localStorage.getItem(MASTER_STUDENTS_KEY) || "null");
-        if (Array.isArray(saved) && saved.length >= 120) {
+        if (Array.isArray(saved)) {
           masterStudents = saved;
           return;
         }
