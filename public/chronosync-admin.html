@@ -808,6 +808,58 @@
       grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
       gap: 12px;
     }
+    .section-filter-toolbar {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 9px;
+      width: 100%;
+      margin: 0 0 4px;
+      padding: 9px 11px;
+      border: 1px solid #d5e1da;
+      border-radius: 9px;
+      background: #ffffff;
+      box-shadow: 0 2px 7px rgba(16, 52, 36, .045);
+    }
+    .section-filter-label {
+      color: #63766b;
+      font-size: .75rem;
+      font-weight: 750;
+      margin-right: 2px;
+      white-space: nowrap;
+    }
+    .section-filter-toolbar select {
+      min-width: 145px;
+      max-width: 220px;
+      height: 36px;
+      padding: 0 30px 0 10px;
+      border: 1px solid #d7e1db;
+      border-radius: 7px;
+      background: #f9fbfa;
+      color: #234536;
+      font: inherit;
+      font-size: .78rem;
+      font-weight: 650;
+      outline: none;
+      cursor: pointer;
+    }
+    .section-filter-toolbar select:focus {
+      border-color: #378365;
+      box-shadow: 0 0 0 2px rgba(55, 131, 101, .10);
+    }
+    .section-filter-count {
+      margin-left: auto;
+      color: #738278;
+      font-size: .72rem;
+      white-space: nowrap;
+    }
+    @media (max-width: 700px) {
+      .section-filter-toolbar { align-items: stretch; }
+      .section-filter-label { width: 100%; }
+      .section-filter-toolbar select { flex: 1 1 145px; max-width: none; }
+      .section-filter-count { width: 100%; margin-left: 0; }
+    }
 
     .sec-card {
       padding: 14px;
@@ -1346,8 +1398,7 @@
           <span class="nav-count" id="navEnrCnt">0</span>
         </button>
         <button type="button" class="nav-item" data-tab="faculty" onclick="switchTab('faculty')">
-          <span class="nav-left"><span>👩‍🏫</span><span>Teachers (10)</span></span>
-          <span class="nav-count" id="navFacCnt">10</span>
+          <span class="nav-left"><span>👩‍🏫</span><span>Teachers</span></span>
         </button>
         <button type="button" class="nav-item" data-tab="sections" onclick="switchTab('sections')">
           <span class="nav-left"><span>📚</span><span>Sections</span></span>
@@ -1416,7 +1467,7 @@
           <div class="stat-top"><span>🚪</span><span>Teachers In Room</span></div>
           <div class="stat-bottom">
             <span class="stat-val" id="statTeachersIn">0</span>
-            <span class="stat-meta c-rose" id="statTeachersSub">10 faculty</span>
+            <span class="stat-meta c-rose" id="statTeachersSub">Faculty</span>
           </div>
         </div>
 
@@ -1652,12 +1703,12 @@
         </div>
       </div>
 
-      <!-- TAB 5: TEACHERS DIRECTORY (10 SAMPLE TEACHERS) -->
+      <!-- TAB 5: TEACHERS DIRECTORY -->
       <div id="tab-faculty" class="tab-view">
         <div class="panel">
           <div class="panel-head">
             <div>
-              <div class="panel-title">GIST Teachers Directory (10 Teachers)</div>
+              <div class="panel-title">GIST Teachers Directory</div>
               <div class="panel-sub">All registered teachers, assigned subjects, room details, and live availability</div>
             </div>
           </div>
@@ -1783,16 +1834,37 @@
       }
     } catch (_) {}
 
+    // Admin section directory mirrors the exact student selections on Registration.
     const SECTIONS = [
-      { id: "ITS-2A", name: "BSIT / ITS - 2A", prog: "ITS" },
-      { id: "ITS-1B", name: "Techvoc ITS - 1B", prog: "ITS" },
-      { id: "HRS-SETA", name: "HRS Set A", prog: "HRS" },
-      { id: "HRS-SETB", name: "HRS Set B", prog: "HRS" },
-      { id: "ICT-3A", name: "Techvoc ICT - 3A", prog: "ICT" },
-      { id: "ICT-2B", name: "Techvoc ICT - 2B", prog: "ICT" },
-      { id: "SHS-11A", name: "Grade 11 - TVL / ICT", prog: "SHS" },
-      { id: "SHS-12A", name: "Grade 12 - TVL / ICT", prog: "SHS" }
+      ...["1st Year", "2nd Year", "3rd Year", "4th Year"].map((year) => ({
+        id: `TECHVOC-ITS-${year.toUpperCase().replace(/\s+/g, "-")}`,
+        name: `Techvoc · ITS · ${year}`,
+        prog: "Techvoc",
+        match: (course) => course.includes("TECHVOC") && course.includes("ITS") && course.includes(year.toUpperCase())
+      })),
+      ...["Set A", "Set B"].map((set) => ({
+        id: `TECHVOC-HRS-${set.toUpperCase().replace(/\s+/g, "-")}`,
+        name: `Techvoc · HRS · ${set}`,
+        prog: "Techvoc",
+        match: (course) => course.includes("TECHVOC") && course.includes("HRS") && course.includes(set.toUpperCase())
+      })),
+      ...["Grade 11", "Grade 12"].flatMap((grade) =>
+        ["ICT", "STEM", "ABM", "HUMSS", "TVL - HE"].flatMap((strand) =>
+          ["Set A", "Set B", "Section 1", "Section 2"].map((section) => ({
+            id: `SHS-${grade.toUpperCase().replace(/\s+/g, "-")}-${strand.toUpperCase().replace(/[^A-Z0-9]+/g, "-")}-${section.toUpperCase().replace(/\s+/g, "-")}`,
+            name: `SHS · ${grade} · ${strand} · ${section}`,
+            prog: "Senior High School",
+            match: (course) => course.includes("SHS") && course.includes(grade.toUpperCase()) &&
+              course.includes(strand.toUpperCase()) && course.includes(section.toUpperCase())
+          }))
+        )
+      )
     ];
+
+    function memberMatchesSection(member, section) {
+      const course = String(member.course || "").toUpperCase();
+      return Boolean(course && section.match(course));
+    }
 
     // Fresh installation: no sample faculty records are preloaded.
     const SAMPLE_TEACHERS = [];
@@ -1812,6 +1884,7 @@
     let knownMemberKeys = new Set();
     let initialSyncDone = false;
     let progFilter = "ALL";
+    let sectionFilter = "ALL";
     let regFilter = "ALL";
     let todayIso = toIso(new Date());
     let selectedDate = todayIso;
@@ -2190,7 +2263,7 @@
             role: m.Role || m.role || "Student",
             prog,
             course,
-            sec: prog === "HRS" ? "HRS-SETA" : prog === "ICT" ? "ICT-3A" : prog === "SHS" ? "SHS-12A" : "ITS-2A",
+            sec: "",
             email: mEmail,
             registered: true,
             enrollmentNotified: false,
@@ -2609,7 +2682,16 @@
 
     function setProgFilter(p) {
       progFilter = p;
+      sectionFilter = "ALL";
       document.querySelectorAll(".pill-filter[data-p]").forEach((b) => b.classList.toggle("active", b.dataset.p === p));
+      renderAll();
+    }
+
+    function setSectionFilter(sectionId) {
+      sectionFilter = sectionId;
+      progFilter = "ALL";
+      document.querySelectorAll(".pill-filter[data-p]").forEach((b) => b.classList.toggle("active", b.dataset.p === "ALL"));
+      switchTab("enrolled");
       renderAll();
     }
 
@@ -2835,12 +2917,11 @@
       document.getElementById("statEnrolled").textContent = members.length;
       document.getElementById("statEnrolledSub").textContent = `${regCount} reg · ${pendingCount} pending`;
       document.getElementById("statTeachersIn").textContent = teachersIn;
-      document.getElementById("statTeachersSub").textContent = `${SAMPLE_TEACHERS.length} faculty`;
+      document.getElementById("statTeachersSub").textContent = "Faculty";
 
       document.getElementById("navAttCnt").textContent = attendance.length;
       document.getElementById("navTeaCnt").textContent = teacherLogs.length;
       document.getElementById("navEnrCnt").textContent = members.length;
-      document.getElementById("navFacCnt").textContent = SAMPLE_TEACHERS.length;
 
       document.getElementById("cntITS").textContent = members.filter((m) => m.prog === "ITS").length;
       document.getElementById("cntHRS").textContent = members.filter((m) => m.prog === "HRS").length;
@@ -2933,7 +3014,11 @@
 
     function renderEnrolled(members) {
       const q = (document.getElementById("searchBox").value || "").trim().toLowerCase();
-      const progScoped = members.filter((m) => progFilter === "ALL" || m.prog === progFilter);
+      const progScoped = members.filter((m) =>
+        sectionFilter !== "ALL"
+          ? SECTIONS.some((section) => section.id === sectionFilter && memberMatchesSection(m, section))
+          : (progFilter === "ALL" || m.prog === progFilter)
+      );
       const regTotal = progScoped.filter((m) => m.registered).length;
       document.getElementById("regSummaryPill").textContent = `${regTotal} / ${progScoped.length} Registered`;
 
@@ -3028,17 +3113,111 @@
       }).join("") || `<tr><td colspan="7" style="text-align:center;color:var(--ink-muted);padding:18px;">No registered teachers match the search.</td></tr>`;
     }
 
+    let sectionCategoryState = {
+      program: "ALL", track: "", year: "", grade: "", strand: "", final: ""
+    };
+
     function renderSections(members) {
-      document.getElementById("sectionsList").innerHTML = SECTIONS.map((s) => {
-        const secStudents = members.filter((m) => m.sec === s.id);
-        const regCnt = secStudents.filter((m) => m.registered).length;
-        return `
-          <div class="sec-card" onclick="setProgFilter('${s.prog}');switchTab('enrolled');">
-            <div style="font-size:0.88rem;font-weight:800;color:var(--ink);">${s.name}</div>
-            <div style="font-size:0.74rem;font-weight:600;color:var(--card-green-text);margin-top:4px;">${s.prog} · ${secStudents.length} students (${regCnt} reg)</div>
-          </div>
-        `;
+      const host = document.getElementById("sectionsList");
+      const state = sectionCategoryState;
+      const option = (value, label, selected) =>
+        `<option value="${value}" ${selected ? "selected" : ""}>${label}</option>`;
+      const select = (id, label, options, value) =>
+        `<select id="${id}" aria-label="${label}">${options.map(o => option(o[0], o[1], o[0] === value)).join("")}</select>`;
+
+      const programOptions = [["ALL","All"],["TECHVOC","Techvoc"],["SHS","Senior High School"]];
+      let toolbar = `<div class="section-filter-toolbar">
+        <span class="section-filter-label">Categories</span>
+        ${select("sectionProgramFilter", "Program category", programOptions, state.program)}`;
+
+      if (state.program === "TECHVOC") {
+        toolbar += select("sectionTechvocBranch", "Techvoc branch",
+          [["","All Techvoc"],["ITS","ITS"],["HRS","HRS"]], state.track);
+        if (state.track === "ITS") {
+          toolbar += select("sectionYearFilter", "ITS year level",
+            [["","All years"],["1st Year","1st Year"],["2nd Year","2nd Year"],["3rd Year","3rd Year"],["4th Year","4th Year"]], state.year);
+        } else if (state.track === "HRS") {
+          toolbar += select("sectionFinalFilter", "HRS set",
+            [["","All sets"],["Set A","Set A"],["Set B","Set B"]], state.final);
+        }
+      } else if (state.program === "SHS") {
+        toolbar += select("sectionGradeFilter", "Grade level",
+          [["","All grades"],["Grade 11","Grade 11"],["Grade 12","Grade 12"]], state.grade);
+        if (state.grade) {
+          toolbar += select("sectionStrandFilter", "SHS strand",
+            [["","All strands"],["ICT","ICT"],["STEM","STEM"],["ABM","ABM"],["HUMSS","HUMSS"],["TVL - HE","TVL - HE"]], state.strand);
+        }
+        if (state.grade && state.strand) {
+          toolbar += select("sectionFinalFilter", "SHS section or set",
+            [["","All sections / sets"],["Set A","Set A"],["Set B","Set B"],["Section 1","Section 1"],["Section 2","Section 2"]], state.final);
+        }
+      }
+
+      const filteredSections = SECTIONS.filter(section => {
+        const name = String(section.name || "").toUpperCase();
+        if (state.program === "TECHVOC") {
+          if (section.prog !== "Techvoc") return false;
+          if (state.track && !name.includes(`· ${state.track} ·`)) return false;
+          if (state.track === "ITS" && state.year && !name.endsWith(state.year.toUpperCase())) return false;
+          if (state.track === "HRS" && state.final && !name.endsWith(state.final.toUpperCase())) return false;
+          return true;
+        }
+        if (state.program === "SHS") {
+          if (section.prog !== "Senior High School") return false;
+          if (state.grade && !name.includes(`· ${state.grade.toUpperCase()} ·`)) return false;
+          if (state.strand && !name.includes(`· ${state.strand.toUpperCase()} ·`)) return false;
+          if (state.final && !name.endsWith(state.final.toUpperCase())) return false;
+          return true;
+        }
+        return true;
+      });
+
+      toolbar += `<span class="section-filter-count">${filteredSections.length} of ${SECTIONS.length} sections</span></div>`;
+      const cards = filteredSections.map(section => {
+        const secStudents = members.filter(member => memberMatchesSection(member, section));
+        const registeredCount = secStudents.filter(member => member.registered).length;
+        return `<div class="sec-card" onclick="setSectionFilter('${section.id}')">
+          <div style="font-size:0.88rem;font-weight:800;color:var(--ink);">${section.name}</div>
+          <div style="font-size:0.74rem;font-weight:600;color:var(--card-green-text);margin-top:4px;">${secStudents.length} students (${registeredCount} registered)</div>
+        </div>`;
       }).join("");
+
+      host.innerHTML = toolbar + cards;
+
+      document.getElementById("sectionProgramFilter").addEventListener("change", e => {
+        sectionCategoryState = { program: e.target.value, track: "", year: "", grade: "", strand: "", final: "" };
+        renderSections(members);
+      });
+      const branch = document.getElementById("sectionTechvocBranch");
+      if (branch) branch.addEventListener("change", e => {
+        sectionCategoryState.track = e.target.value;
+        sectionCategoryState.year = "";
+        sectionCategoryState.final = "";
+        renderSections(members);
+      });
+      const year = document.getElementById("sectionYearFilter");
+      if (year) year.addEventListener("change", e => {
+        sectionCategoryState.year = e.target.value;
+        renderSections(members);
+      });
+      const grade = document.getElementById("sectionGradeFilter");
+      if (grade) grade.addEventListener("change", e => {
+        sectionCategoryState.grade = e.target.value;
+        sectionCategoryState.strand = "";
+        sectionCategoryState.final = "";
+        renderSections(members);
+      });
+      const strand = document.getElementById("sectionStrandFilter");
+      if (strand) strand.addEventListener("change", e => {
+        sectionCategoryState.strand = e.target.value;
+        sectionCategoryState.final = "";
+        renderSections(members);
+      });
+      const final = document.getElementById("sectionFinalFilter");
+      if (final) final.addEventListener("change", e => {
+        sectionCategoryState.final = e.target.value;
+        renderSections(members);
+      });
     }
 
     function exportCsv() {
@@ -3067,12 +3246,12 @@
 
       const memberById = new Map(members.map((m) => [String(m.id || "").trim().toUpperCase(), m]));
       document.getElementById("homeSectionSummaries").innerHTML = SECTIONS.map((section) => {
-        const sectionMembers = members.filter((m) => m.sec === section.id);
+        const sectionMembers = members.filter((m) => memberMatchesSection(m, section));
         const sectionIds = new Set(sectionMembers.map((m) => String(m.id || "").trim().toUpperCase()));
         const sectionAttendance = attendance.filter((a) => {
           const id = String(a.member_id || a.student_id || a.id || "").trim().toUpperCase();
           const member = memberById.get(id);
-          return member ? member.sec === section.id : String(a.section || a.section_name || "").trim().toUpperCase() === section.id;
+          return member ? memberMatchesSection(member, section) : String(a.section || a.section_name || "").trim().toUpperCase() === section.id;
         });
         const present = sectionAttendance.filter((a) => String(a.status || "").toUpperCase() === "PRESENT").length;
         const late = sectionAttendance.filter((a) => String(a.status || "").toUpperCase() === "LATE").length;
