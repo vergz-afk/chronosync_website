@@ -135,9 +135,13 @@ function requireAuth(req, res, next) {
 }
 
 app.get('/', (req, res) => {
-    const indexPath = path.join(__dirname, 'public', 'index.html');
-    const registerPath = path.join(__dirname, 'public', 'register.html');
-    res.sendFile(fs.existsSync(indexPath) ? indexPath : registerPath);
+    const candidates = [
+        path.join(__dirname, 'public', 'homepage.html'),
+        path.join(__dirname, 'public', 'index.html'),
+        path.join(__dirname, 'public', 'register.html')
+    ];
+    const target = candidates.find((f) => fs.existsSync(f)) || candidates[0];
+    res.sendFile(target);
 });
 
 app.get('/admin', (req, res) => {
@@ -750,6 +754,6 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 app.listen(PORT, '0.0.0.0', () => {
     console.log(`ChronoSync x GIST Attendance System running on port ${PORT}!`);
-    console.log(`Local:   http://localhost:${PORT}/register.html`);
-    console.log(`Network: http://${getLocalIP()}:${PORT}/register.html`);
+    console.log(`Local:   http://localhost:${PORT}/`);
+    console.log(`Network: http://${getLocalIP()}:${PORT}/`);
 });
