@@ -166,6 +166,47 @@
       background: #fff;
     }
 
+    .password-input-wrap {
+      position: relative;
+      width: 100%;
+    }
+
+    .password-input-wrap .input {
+      padding-right: 44px;
+    }
+
+    .password-toggle {
+      position: absolute;
+      top: 50%;
+      right: 8px;
+      transform: translateY(-50%);
+      width: 30px;
+      height: 30px;
+      display: grid;
+      place-items: center;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--ink-muted);
+      cursor: pointer;
+    }
+
+    .password-toggle:hover {
+      color: var(--emerald-deep);
+      background: rgba(16, 185, 129, 0.09);
+    }
+
+    .password-toggle:focus-visible {
+      outline: 2px solid var(--emerald-deep);
+      outline-offset: 2px;
+    }
+
+    .password-toggle svg {
+      width: 18px;
+      height: 18px;
+      display: block;
+    }
+
     .btn {
       border: none;
       border-radius: 9px;
@@ -1239,11 +1280,27 @@
       <form onsubmit="handleLogin(event)">
         <div class="field">
           <label for="loginEmail">Email</label>
-          <input id="loginEmail" type="email" class="input" value="Enter your email" required />
+          <input id="loginEmail" type="email" class="input" placeholder="Enter your email" autocomplete="username" required />
         </div>
         <div class="field">
           <label for="loginPass">Passcode</label>
-          <input id="loginPass" type="password" class="input" value="Enter your passcode" required />
+          <div class="password-input-wrap">
+            <input id="loginPass" type="password" class="input" placeholder="Enter your password" autocomplete="current-password" required />
+            <button
+              type="button"
+              class="password-toggle"
+              id="toggleLoginPassword"
+              onclick="toggleLoginPasswordVisibility()"
+              aria-label="Show password"
+              aria-pressed="false"
+              title="Show password"
+            >
+              <svg id="loginPasswordEyeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+            </button>
+          </div>
         </div>
         <button type="submit" class="btn btn-primary" style="width:100%;">Sign In</button>
       </form>
@@ -2371,6 +2428,21 @@
         attendance: liveAtt.length ? liveAtt : (snap?.attendance || []),
         teacherLogs: liveTea.length ? liveTea : (snap?.teacherLogs || [])
       };
+    }
+
+    function toggleLoginPasswordVisibility() {
+      const passwordInput = document.getElementById("loginPass");
+      const toggleButton = document.getElementById("toggleLoginPassword");
+      const eyeIcon = document.getElementById("loginPasswordEyeIcon");
+      const shouldShow = passwordInput.type === "password";
+
+      passwordInput.type = shouldShow ? "text" : "password";
+      toggleButton.setAttribute("aria-pressed", String(shouldShow));
+      toggleButton.setAttribute("aria-label", shouldShow ? "Hide password" : "Show password");
+      toggleButton.setAttribute("title", shouldShow ? "Hide password" : "Show password");
+      eyeIcon.innerHTML = shouldShow
+        ? '<path d="M3 3l18 18"></path><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"></path><path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a15.8 15.8 0 0 1-3.1 3.9"></path><path d="M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7c1 0 2-.2 2.9-.5"></path>'
+        : '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle>';
     }
 
     function handleLogin(e) {
