@@ -38,21 +38,6 @@
             position: relative;
         }
 
-        .bg-video {
-            position: fixed;
-            top: 50%;
-            left: 50%;
-            min-width: 100%;
-            min-height: 100%;
-            width: auto;
-            height: auto;
-            transform: translate(-50%, -50%);
-            object-fit: cover;
-            z-index: -1;
-            pointer-events: none;
-            filter: brightness(0.35) sepia(0.25) hue-rotate(85deg);
-        }
-
         .school-header {
             width: 100%;
             max-width: 1440px;
@@ -184,6 +169,21 @@
             outline: none;
         }
         .form-control:focus { border-color: var(--gist-gold); box-shadow: 0 0 10px rgba(245, 158, 11, 0.45); }
+
+        .cascade-box {
+            background: #f3f8f4;
+            border: 1.5px solid #bfd2c4;
+            border-radius: 10px;
+            padding: 12px;
+            margin-bottom: 13px;
+        }
+        .cascade-grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-top: 10px;
+        }
+        @media (max-width: 640px) { .cascade-grid-2 { grid-template-columns: 1fr; } }
 
         .role-selector { display: flex; gap: 10px; margin-bottom: 14px; }
         .role-btn {
@@ -673,10 +673,7 @@
             .print-card .footer-brand { font-size: 5pt !important; color: #14452f; font-weight: 900; }
             .card-title, .action-buttons, header, .container, .bg-video, .center-modal-backdrop { display: none !important; }
         }
-    
 
-        /* PROFESSIONAL WHITE + GIST GREEN/GOLD COLOR UPDATE
-           Visual-only overrides: registration logic, fields, IDs and event handlers remain unchanged. */
         :root {
             --text-light: #172b22;
             --text-muted: #64756c;
@@ -688,7 +685,6 @@
             box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
         }
 
-        /* Clean white panels */
         .card {
             background: #ffffff;
             color: #172b22;
@@ -703,7 +699,6 @@
             border-bottom: 2px solid #e7eee9;
         }
 
-        /* Form labels and section headings */
         .form-group label,
         .card form > div[style*="ACCOUNT ROLE"],
         .face-trigger-header strong {
@@ -825,7 +820,6 @@
             box-shadow: none;
         }
 
-        /* Saved-member list */
         .saved-item {
             background: #f8faf8;
             color: #26392e;
@@ -841,7 +835,6 @@
             border-color: var(--gist-gold);
         }
 
-        /* Face scanner dialog */
         .center-modal-backdrop {
             background: rgba(3, 18, 11, 0.72);
         }
@@ -873,7 +866,6 @@
             border-color: #f0d28c;
         }
 
-        /* Keep the existing ID preview white, with restrained GIST accents */
         .id-card {
             border-color: var(--gist-green);
             box-shadow: 0 8px 22px rgba(20, 69, 47, 0.14);
@@ -915,8 +907,6 @@
             .card { padding: 18px; }
             .school-header { padding: 14px 18px; }
         }
-
-    
 
         /* HIGH-CONTRAST FORM + MEMBER LIST READABILITY FIX */
         .card {
@@ -1014,7 +1004,6 @@
             outline: 3px solid rgba(217,119,6,.45);
             outline-offset: 2px;
         }
-
     </style>
 </head>
 <body>
@@ -1074,28 +1063,121 @@
                     </div>
 
                     <div class="form-group">
-                        <label>FULL NAME *</label>
+                        <label for="fullName">FULL NAME *</label>
                         <input type="text" id="fullName" class="form-control" required placeholder="Surname, First Name M.I.">
                     </div>
 
                     <div class="form-group">
-                        <label>SCHOOL ID NUMBER *</label>
+                        <label for="idNumber">SCHOOL ID NUMBER *</label>
                         <input type="text" id="idNumber" class="form-control" required placeholder="e.g., GIST-2026-001">
                     </div>
 
+                    <div class="form-group">
+                        <label for="gmailAddress">GMAIL ADDRESS *</label>
+                        <input
+                            type="email"
+                            id="gmailAddress"
+                            name="gmail"
+                            class="form-control"
+                            required
+                            placeholder="e.g., juandelacruz@gmail.com"
+                            autocomplete="email"
+                        >
+                    </div>
+
+                    <!-- STUDENT CASCADE SELECTION (NO TYPING) -->
                     <div id="studentFields">
-                        <div class="form-group">
-                            <label>COURSE / STRAND & SECTION *</label>
-                            <input type="text" id="gradeSection" class="form-control" required placeholder="e.g., ITS 2nd Year - Sec A / ICT 1203">
+                        <div class="cascade-box">
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label for="studentTrack">1. SELECT TRACK / LEVEL *</label>
+                                <select id="studentTrack" class="form-control" required onchange="onStudentTrackChange()">
+                                    <option value="">-- Choose Techvoc or Senior High School --</option>
+                                    <option value="Techvoc">Techvoc</option>
+                                    <option value="Senior High School">Senior High School</option>
+                                </select>
+                            </div>
+
+                            <!-- TECHVOC BRANCH -->
+                            <div id="techvocOptions" style="display: none; margin-top: 10px;">
+                                <div class="cascade-grid-2">
+                                    <div class="form-group" style="margin-bottom: 0;">
+                                        <label for="techvocCourse">2. TECHVOC PROGRAM *</label>
+                                        <select id="techvocCourse" class="form-control" onchange="onTechvocCourseChange()">
+                                            <option value="">-- Select ITS or HRS --</option>
+                                            <option value="ITS">ITS</option>
+                                            <option value="HRS">HRS</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group" style="margin-bottom: 0;">
+                                        <label for="techvocYear">3. YEAR LEVEL *</label>
+                                        <select id="techvocYear" class="form-control" onchange="syncStudentCourseSection()">
+                                            <option value="">-- Select Year --</option>
+                                            <option value="1st Year">1st Year</option>
+                                            <option value="2nd Year">2nd Year</option>
+                                            <option value="3rd Year">3rd Year</option>
+                                            <option value="4th Year">4th Year</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <!-- HRS SET A / SET B -->
+                                <div id="hrsSetBox" class="form-group" style="display: none; margin-top: 10px; margin-bottom: 0;">
+                                    <label for="hrsSet">4. HRS SET *</label>
+                                    <select id="hrsSet" class="form-control" onchange="syncStudentCourseSection()">
+                                        <option value="">-- Select Set A or Set B --</option>
+                                        <option value="Set A">Set A</option>
+                                        <option value="Set B">Set B</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <!-- SENIOR HIGH SCHOOL BRANCH -->
+                            <div id="shsOptions" style="display: none; margin-top: 10px;">
+                                <div class="cascade-grid-2">
+                                    <div class="form-group" style="margin-bottom: 0;">
+                                        <label for="shsGrade">2. GRADE LEVEL *</label>
+                                        <select id="shsGrade" class="form-control" onchange="onShsGradeChange()">
+                                            <option value="">-- Select Grade 11 or 12 --</option>
+                                            <option value="Grade 11">Grade 11</option>
+                                            <option value="Grade 12">Grade 12</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group" style="margin-bottom: 0;">
+                                        <label for="shsTrack">3. SHS TRACK / STRAND *</label>
+                                        <select id="shsTrack" class="form-control" onchange="syncStudentCourseSection()">
+                                            <option value="">-- Select Track / Strand --</option>
+                                            <option value="ICT">ICT</option>
+                                            <option value="STEM">STEM</option>
+                                            <option value="ABM">ABM</option>
+                                            <option value="HUMSS">HUMSS</option>
+                                            <option value="TVL - HE">TVL - HE</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="form-group" style="margin-top: 10px; margin-bottom: 0;">
+                                    <label for="shsSection">4. SECTION / SET *</label>
+                                    <select id="shsSection" class="form-control" onchange="syncStudentCourseSection()">
+                                        <option value="">-- Select Section / Set --</option>
+                                        <option value="Set A">Set A</option>
+                                        <option value="Set B">Set B</option>
+                                        <option value="Section 1">Section 1</option>
+                                        <option value="Section 2">Section 2</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <!-- Hidden synced value for backend/preview compatibility -->
+                            <input type="hidden" id="gradeSection" value="">
                         </div>
 
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
                             <div class="form-group">
-                                <label>GUARDIAN NAME *</label>
+                                <label for="guardianName">GUARDIAN NAME *</label>
                                 <input type="text" id="guardianName" class="form-control" required placeholder="Guardian Full Name">
                             </div>
                             <div class="form-group">
-                                <label>GUARDIAN CONTACT *</label>
+                                <label for="guardianContact">GUARDIAN CONTACT *</label>
                                 <input type="text" id="guardianContact" class="form-control" required placeholder="09XX-XXX-XXXX">
                             </div>
                         </div>
@@ -1103,11 +1185,11 @@
 
                     <div id="teacherFields" style="display: none;">
                         <div class="form-group">
-                            <label>DEPARTMENT / LEVEL *</label>
+                            <label for="teacherLevel">DEPARTMENT / LEVEL *</label>
                             <select id="teacherLevel" class="form-control">
-                                <option value="College / Techvoc">College / Techvoc (ITS, HRS, ICT)</option>
+                                <option value="College / Techvoc">College / Techvoc (ITS, HRS)</option>
                                 <option value="Senior High School (SHS)">Senior High School (SHS - Grade 11 & 12)</option>
-                                <option value="College & SHS">Both College & SHS</option>
+                                <option value="College & SHS">Both Techvoc & SHS</option>
                             </select>
                         </div>
 
@@ -1115,7 +1197,7 @@
                             <label style="margin-bottom: 8px; display: block;">ASSIGNED SUBJECTS & SECTIONS (Hawak na Klase) *</label>
                             <div class="subject-input-grid">
                                 <input type="text" id="subjNameInput" class="form-control" placeholder="Subject (e.g., SAD / PHP)">
-                                <input type="text" id="subjClassInput" class="form-control" placeholder="Section/Set (e.g., ITS-2A)">
+                                <input type="text" id="subjClassInput" class="form-control" placeholder="Section/Set (e.g., ITS-2A / HRS Set A)">
                                 <input type="text" id="subjRoomInput" class="form-control" placeholder="Room (e.g., Rm 302)">
                                 <button type="button" class="btn-add-subj" onclick="addTeacherSubject()">+ Add</button>
                             </div>
@@ -1126,7 +1208,7 @@
                     </div>
 
                     <div class="form-group">
-                        <label>1. UPLOAD PROFILE PHOTO *</label>
+                        <label for="photoFile">1. UPLOAD PROFILE PHOTO *</label>
                         <input type="file" id="photoFile" class="form-control" accept="image/*" required onchange="previewImage(event)">
                     </div>
 
@@ -1248,9 +1330,136 @@
         let isScanningBusy = false;
 
         window.addEventListener('DOMContentLoaded', async () => {
+            resetStudentCourseCascade();
             loadMembersFromServer();
             await loadFaceModels();
         });
+
+        function resetStudentCourseCascade() {
+            const trackEl = document.getElementById('studentTrack');
+            const techvocBox = document.getElementById('techvocOptions');
+            const shsBox = document.getElementById('shsOptions');
+            const techvocCourse = document.getElementById('techvocCourse');
+            const techvocYear = document.getElementById('techvocYear');
+            const hrsSetBox = document.getElementById('hrsSetBox');
+            const hrsSet = document.getElementById('hrsSet');
+            const shsGrade = document.getElementById('shsGrade');
+            const shsTrack = document.getElementById('shsTrack');
+            const shsSection = document.getElementById('shsSection');
+
+            trackEl.value = '';
+            techvocBox.style.display = 'none';
+            shsBox.style.display = 'none';
+            hrsSetBox.style.display = 'none';
+
+            techvocCourse.value = '';
+            techvocYear.value = '';
+            hrsSet.value = '';
+            shsGrade.value = '';
+            shsTrack.value = '';
+            shsSection.value = '';
+
+            techvocCourse.required = false;
+            techvocYear.required = false;
+            hrsSet.required = false;
+            shsGrade.required = false;
+            shsTrack.required = false;
+            shsSection.required = false;
+
+            document.getElementById('gradeSection').value = '';
+        }
+
+        function onStudentTrackChange() {
+            const track = document.getElementById('studentTrack').value;
+            const techvocBox = document.getElementById('techvocOptions');
+            const shsBox = document.getElementById('shsOptions');
+            const techvocCourse = document.getElementById('techvocCourse');
+            const techvocYear = document.getElementById('techvocYear');
+            const hrsSetBox = document.getElementById('hrsSetBox');
+            const hrsSet = document.getElementById('hrsSet');
+            const shsGrade = document.getElementById('shsGrade');
+            const shsTrack = document.getElementById('shsTrack');
+            const shsSection = document.getElementById('shsSection');
+
+            techvocBox.style.display = track === 'Techvoc' ? 'block' : 'none';
+            shsBox.style.display = track === 'Senior High School' ? 'block' : 'none';
+
+            techvocCourse.required = track === 'Techvoc';
+            techvocYear.required = track === 'Techvoc';
+
+            shsGrade.required = track === 'Senior High School';
+            shsTrack.required = track === 'Senior High School';
+            shsSection.required = track === 'Senior High School';
+
+            if (track !== 'Techvoc') {
+                techvocCourse.value = '';
+                techvocYear.value = '';
+                hrsSet.value = '';
+                hrsSet.required = false;
+                hrsSetBox.style.display = 'none';
+            }
+
+            if (track !== 'Senior High School') {
+                shsGrade.value = '';
+                shsTrack.value = '';
+                shsSection.value = '';
+            }
+
+            syncStudentCourseSection();
+        }
+
+        function onTechvocCourseChange() {
+            const course = document.getElementById('techvocCourse').value;
+            const hrsSetBox = document.getElementById('hrsSetBox');
+            const hrsSet = document.getElementById('hrsSet');
+
+            const isHrs = course === 'HRS';
+            hrsSetBox.style.display = isHrs ? 'block' : 'none';
+            hrsSet.required = isHrs;
+            if (!isHrs) {
+                hrsSet.value = '';
+            }
+
+            syncStudentCourseSection();
+        }
+
+        function onShsGradeChange() {
+            syncStudentCourseSection();
+        }
+
+        function getFormattedStudentCourse() {
+            const track = document.getElementById('studentTrack').value;
+            if (track === 'Techvoc') {
+                const course = document.getElementById('techvocCourse').value;
+                const year = document.getElementById('techvocYear').value;
+                const setVal = document.getElementById('hrsSet').value;
+
+                if (!course || !year) return '';
+                if (course === 'HRS') {
+                    if (!setVal) return '';
+                    return `Techvoc · HRS - ${year} (${setVal})`;
+                }
+                return `Techvoc · ${course} - ${year}`;
+            }
+
+            if (track === 'Senior High School') {
+                const grade = document.getElementById('shsGrade').value;
+                const strand = document.getElementById('shsTrack').value;
+                const section = document.getElementById('shsSection').value;
+                if (!grade || !strand || !section) return '';
+                return `SHS · ${grade} ${strand} (${section})`;
+            }
+
+            return '';
+        }
+
+        function syncStudentCourseSection() {
+            const formatted = getFormattedStudentCourse();
+            document.getElementById('gradeSection').value = formatted;
+            if (currentRole === 'Student') {
+                document.getElementById('cardGrade').innerText = formatted || '---';
+            }
+        }
 
         async function waitForFaceApiScript(timeoutMs = 5000) {
             const start = Date.now();
@@ -1364,14 +1573,28 @@
             document.getElementById('studentFields').style.display = isStudent ? 'block' : 'none';
             document.getElementById('teacherFields').style.display = isStudent ? 'none' : 'block';
 
-            document.getElementById('gradeSection').required = isStudent;
+            document.getElementById('studentTrack').required = isStudent;
             document.getElementById('guardianName').required = isStudent;
             document.getElementById('guardianContact').required = isStudent;
+
+            if (isStudent) {
+                onStudentTrackChange();
+            } else {
+                document.getElementById('techvocCourse').required = false;
+                document.getElementById('techvocYear').required = false;
+                document.getElementById('hrsSet').required = false;
+                document.getElementById('shsGrade').required = false;
+                document.getElementById('shsTrack').required = false;
+                document.getElementById('shsSection').required = false;
+            }
 
             document.getElementById('cardRoleBadge').innerText = role.toUpperCase();
             document.getElementById('cardDeptLabel').innerText = isStudent ? 'Course/Sec:' : 'Department:';
             document.getElementById('cardExtraLabel').innerText = isStudent ? 'Guardian:' : 'Subjects:';
             document.getElementById('cardContact').innerText = isStudent ? '---' : `${teacherSubjects.length} Subject(s)`;
+            if (isStudent) {
+                document.getElementById('cardGrade').innerText = getFormattedStudentCourse() || '---';
+            }
         }
 
         function addTeacherSubject() {
@@ -1622,6 +1845,7 @@
                     savedMembers = data.members.map(m => ({
                         id: m.MemberID || m.id || '',
                         name: m.FullName || m.name || '',
+                        gmail: m.Gmail || m.gmail || m.Email || m.email || '',
                         role: m.Role || m.role || 'Student',
                         grade: m.DepartmentOrCourse || m.grade || 'N/A',
                         guardianName: m.GuardianName || m.guardianName || '',
@@ -1656,8 +1880,15 @@
             event.preventDefault();
             const id = document.getElementById('idNumber').value.trim().toUpperCase();
             const name = document.getElementById('fullName').value.trim();
+            const gmail = document.getElementById('gmailAddress').value.trim().toLowerCase();
             const statusBox = document.getElementById('regStatus');
             const submitBtn = document.getElementById('submitBtn');
+
+            if (!gmail || !gmail.includes('@')) {
+                statusBox.className = 'status-msg error';
+                statusBox.innerText = '⚠️ Please enter a valid Gmail address.';
+                return;
+            }
 
             if (!faceVerified) {
                 statusBox.className = 'status-msg error';
@@ -1670,19 +1901,20 @@
             let guardianContact = '';
 
             if (currentRole === 'Student') {
-                grade = document.getElementById('gradeSection').value.trim();
+                grade = getFormattedStudentCourse();
+                document.getElementById('gradeSection').value = grade;
                 guardianName = document.getElementById('guardianName').value.trim();
                 guardianContact = document.getElementById('guardianContact').value.trim();
-                if (!id || !name || !grade || !guardianName || !guardianContact) {
+                if (!id || !name || !gmail || !grade || !guardianName || !guardianContact) {
                     statusBox.className = 'status-msg error';
-                    statusBox.innerText = '⚠️ Please fill in all required (*) student & guardian fields.';
+                    statusBox.innerText = '⚠️ Please complete all required (*) fields, including Gmail and Course/Strand selection.';
                     return;
                 }
             } else {
                 grade = document.getElementById('teacherLevel').value;
-                if (!id || !name || teacherSubjects.length === 0) {
+                if (!id || !name || !gmail || teacherSubjects.length === 0) {
                     statusBox.className = 'status-msg error';
-                    statusBox.innerText = '⚠️ Please enter Teacher Name, ID, and at least 1 assigned subject.';
+                    statusBox.innerText = '⚠️ Please enter Teacher Name, ID, Gmail, and at least 1 assigned subject.';
                     return;
                 }
             }
@@ -1696,6 +1928,8 @@
             const payload = {
                 memberId: id,
                 fullName: name,
+                gmail: gmail,
+                email: gmail,
                 role: currentRole,
                 departmentOrCourse: grade,
                 guardianName: currentRole === 'Student' ? guardianName : '',
@@ -1719,6 +1953,7 @@
                     renderCardPreview({
                         id,
                         name,
+                        gmail,
                         role: currentRole,
                         grade,
                         guardianContact,
@@ -1729,6 +1964,7 @@
                     statusBox.className = 'status-msg success';
                     statusBox.innerText = '✅ Verified Face & Member ID Registered Successfully!';
                     document.getElementById('regForm').reset();
+                    resetStudentCourseCascade();
                     photoBase64 = '';
                     referenceDescriptor = null;
                     document.getElementById('btnOpenCenterScanner').disabled = true;
