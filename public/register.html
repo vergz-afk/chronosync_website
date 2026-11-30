@@ -1,0 +1,1895 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CHRONOSYNC x GIST - ID Registration & Face Enrollment</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
+    <style>
+        :root {
+            --gist-green-dark: #071912;
+            --gist-green: #14452f;
+            --gist-green-mid: #1e5631;
+            --gist-green-bright: #2e8b57;
+            --gist-gold: #f59e0b;
+            --gist-gold-deep: #d97706;
+            --gist-gold-soft: #fcd34d;
+            --gist-navy: #0b192c;
+            --text-light: #f1f5f9;
+            --text-muted: #cbd5e1;
+        }
+
+        * { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }
+
+        body {
+            background-color: var(--gist-green-dark);
+            background-image:
+                radial-gradient(circle at 15% 15%, rgba(20, 69, 47, 0.55), transparent 45%),
+                radial-gradient(circle at 85% 85%, rgba(217, 119, 6, 0.18), transparent 45%);
+            color: var(--text-light);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            overflow-x: hidden;
+            position: relative;
+        }
+
+        .bg-video {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            min-width: 100%;
+            min-height: 100%;
+            width: auto;
+            height: auto;
+            transform: translate(-50%, -50%);
+            object-fit: cover;
+            z-index: -1;
+            pointer-events: none;
+            filter: brightness(0.35) sepia(0.25) hue-rotate(85deg);
+        }
+
+        .school-header {
+            width: 100%;
+            max-width: 1440px;
+            background: rgba(7, 25, 18, 0.88);
+            backdrop-filter: blur(12px);
+            padding: 16px 26px;
+            border-radius: 14px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.65);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 20px;
+            margin-bottom: 22px;
+            border: 1px solid rgba(245, 158, 11, 0.45);
+            border-bottom: 3px solid var(--gist-gold);
+            z-index: 1;
+        }
+        .header-left { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+        .school-logo-container {
+            width: 64px;
+            height: 64px;
+            border-radius: 50%;
+            border: 2.5px solid var(--gist-gold);
+            background: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            flex-shrink: 0;
+            box-shadow: 0 0 18px rgba(245, 158, 11, 0.55);
+        }
+        .school-logo { width: 100%; height: 100%; object-fit: contain; }
+        .school-title h1 { margin: 0; font-size: 1.32rem; color: #ffffff; font-weight: 800; }
+
+        .chronosync-brand { display: flex; align-items: center; gap: 12px; margin-top: 5px; }
+        .chrono-emblem { width: 42px; height: 42px; flex-shrink: 0; filter: drop-shadow(0 0 8px rgba(245, 158, 11, 0.75)); }
+        .chrono-orbit { transform-origin: 50px 50px; animation: spinOrbit 8s linear infinite; }
+        .chrono-hand { transform-origin: 50px 50px; animation: tickHand 12s linear infinite; }
+        @keyframes spinOrbit { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        @keyframes tickHand { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        .chrono-wordmark { display: flex; flex-direction: column; }
+        .chrono-name {
+            font-size: 1.42rem;
+            font-weight: 900;
+            font-style: italic;
+            letter-spacing: 2px;
+            line-height: 1;
+            background: linear-gradient(90deg, #ffffff 0%, #fde68a 45%, #f59e0b 75%, #2e8b57 100%);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .chrono-tagline {
+            font-size: 0.7rem;
+            font-weight: 700;
+            font-style: italic;
+            letter-spacing: 2px;
+            color: var(--gist-gold-soft);
+            margin-top: 4px;
+            padding-top: 2px;
+            border-top: 1px solid rgba(245, 158, 11, 0.5);
+            border-bottom: 1px solid rgba(245, 158, 11, 0.5);
+        }
+
+        .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .btn-nav {
+            padding: 10px 16px;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            font-weight: 700;
+            text-decoration: none;
+            border: 1px solid var(--gist-gold);
+            background: rgba(20, 69, 47, 0.75);
+            color: #fef3c7;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .btn-nav:hover { background: var(--gist-gold); color: #071912; box-shadow: 0 0 16px rgba(245, 158, 11, 0.7); }
+
+        .container {
+            display: grid;
+            grid-template-columns: 1.3fr 0.95fr 0.8fr;
+            gap: 20px;
+            max-width: 1440px;
+            width: 100%;
+            z-index: 1;
+        }
+        @media (max-width: 1120px) { .container { grid-template-columns: 1fr; } }
+
+        .card {
+            background: rgba(8, 28, 20, 0.88);
+            backdrop-filter: blur(12px);
+            border-radius: 14px;
+            padding: 22px;
+            box-shadow: 0 10px 32px rgba(0, 0, 0, 0.75);
+            border: 1px solid rgba(46, 139, 87, 0.5);
+            height: fit-content;
+        }
+        .card-title {
+            font-size: 1.08rem;
+            font-weight: 800;
+            color: var(--gist-gold-soft);
+            margin-bottom: 16px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            border-bottom: 2px solid rgba(245, 158, 11, 0.35);
+            padding-bottom: 10px;
+        }
+        .form-group { margin-bottom: 13px; }
+        .form-group label {
+            display: block;
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: var(--gist-gold-soft);
+            margin-bottom: 5px;
+            letter-spacing: 0.5px;
+        }
+        .form-control {
+            width: 100%;
+            padding: 9px 12px;
+            border: 1px solid rgba(46, 139, 87, 0.65);
+            background: rgba(4, 15, 11, 0.9);
+            color: #ffffff;
+            border-radius: 7px;
+            font-size: 0.9rem;
+            outline: none;
+        }
+        .form-control:focus { border-color: var(--gist-gold); box-shadow: 0 0 10px rgba(245, 158, 11, 0.45); }
+
+        .role-selector { display: flex; gap: 10px; margin-bottom: 14px; }
+        .role-btn {
+            flex: 1;
+            padding: 10px;
+            border: 1px solid rgba(46, 139, 87, 0.6);
+            background: rgba(4, 15, 11, 0.88);
+            border-radius: 7px;
+            font-weight: 700;
+            cursor: pointer;
+            color: var(--text-muted);
+            transition: all 0.2s;
+        }
+        .role-btn.active {
+            border-color: var(--gist-gold);
+            background: linear-gradient(135deg, var(--gist-green) 0%, var(--gist-green-mid) 100%);
+            color: #fef3c7;
+            box-shadow: 0 0 14px rgba(245, 158, 11, 0.35);
+        }
+
+        .teacher-subjects-box {
+            background: rgba(11, 25, 44, 0.72);
+            border: 1px solid rgba(245, 158, 11, 0.45);
+            border-radius: 10px;
+            padding: 14px;
+            margin-bottom: 14px;
+        }
+        .subject-input-grid {
+            display: grid;
+            grid-template-columns: 1.2fr 1fr 0.8fr auto;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+        @media (max-width: 640px) { .subject-input-grid { grid-template-columns: 1fr; } }
+        .btn-add-subj {
+            padding: 9px 14px;
+            background: var(--gist-gold);
+            color: #071912;
+            border: none;
+            border-radius: 7px;
+            font-weight: 800;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .btn-add-subj:hover { background: var(--gist-gold-soft); }
+
+        .subject-chip-list { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 6px; }
+        .subject-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(20, 69, 47, 0.9);
+            border: 1px solid var(--gist-gold);
+            color: #fef3c7;
+            padding: 5px 10px;
+            border-radius: 999px;
+            font-size: 0.78rem;
+            font-weight: 700;
+        }
+        .subject-chip button {
+            background: none;
+            border: none;
+            color: #fca5a5;
+            font-weight: 900;
+            cursor: pointer;
+            font-size: 0.85rem;
+            padding: 0 2px;
+        }
+
+        .face-trigger-box {
+            background: rgba(4, 15, 11, 0.92);
+            border: 1.5px solid rgba(245, 158, 11, 0.55);
+            border-radius: 10px;
+            padding: 14px;
+            margin-top: 12px;
+        }
+        .face-trigger-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 10px;
+        }
+        .face-badge {
+            font-size: 0.72rem;
+            font-weight: 800;
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: rgba(217, 119, 6, 0.25);
+            color: var(--gist-gold-soft);
+            border: 1px solid var(--gist-gold);
+        }
+        .face-badge.verified {
+            background: rgba(22, 163, 74, 0.28);
+            color: #86efac;
+            border-color: #22c55e;
+        }
+        .face-badge.denied {
+            background: rgba(220, 38, 38, 0.28);
+            color: #fca5a5;
+            border-color: #ef4444;
+        }
+        .btn-open-modal {
+            width: 100%;
+            padding: 10px 14px;
+            border-radius: 8px;
+            border: 1px solid var(--gist-gold);
+            background: rgba(20, 69, 47, 0.88);
+            color: #fef3c7;
+            font-weight: 800;
+            font-size: 0.85rem;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .btn-open-modal:hover:not(:disabled) {
+            background: var(--gist-gold);
+            color: #071912;
+        }
+        .btn-open-modal:disabled { opacity: 0.45; cursor: not-allowed; }
+        .face-status-text {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            margin-top: 8px;
+            text-align: center;
+            font-weight: 600;
+        }
+
+        .center-modal-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(2, 10, 7, 0.82);
+            backdrop-filter: blur(8px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 18px;
+            z-index: 999;
+        }
+        .center-modal-backdrop.active { display: flex; }
+
+        .center-scanner-box {
+            width: 100%;
+            max-width: 440px;
+            background: rgba(8, 28, 20, 0.96);
+            border: 2px solid var(--gist-gold);
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85), 0 0 28px rgba(245, 158, 11, 0.35);
+            text-align: center;
+            position: relative;
+        }
+        .modal-top-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 12px;
+        }
+        .modal-title {
+            font-size: 1rem;
+            font-weight: 800;
+            color: var(--gist-gold-soft);
+            margin: 0;
+        }
+        .btn-close-modal {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: #e2e8f0;
+            border-radius: 6px;
+            padding: 4px 10px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .btn-close-modal:hover { background: rgba(239, 68, 68, 0.3); border-color: #ef4444; }
+
+        .modal-cam-frame {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 4 / 3;
+            border-radius: 12px;
+            overflow: hidden;
+            background: #020806;
+            border: 2px solid var(--gist-green-bright);
+            margin-bottom: 12px;
+        }
+        .modal-cam-frame video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+        .scanner-oval {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 155px;
+            height: 195px;
+            transform: translate(-50%, -50%);
+            border: 3px dashed var(--gist-gold);
+            border-radius: 50%;
+            box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.38);
+            pointer-events: none;
+        }
+        .scanner-oval.matched { border-style: solid; border-color: #22c55e; }
+        .scanner-oval.denied { border-style: solid; border-color: #ef4444; }
+
+        .center-verdict-banner {
+            display: none;
+            padding: 12px 14px;
+            border-radius: 10px;
+            font-weight: 900;
+            font-size: 0.95rem;
+            letter-spacing: 0.6px;
+            margin-bottom: 10px;
+        }
+        .center-verdict-banner.verified {
+            display: block;
+            background: rgba(22, 163, 74, 0.25);
+            border: 1.5px solid #22c55e;
+            color: #86efac;
+        }
+        .center-verdict-banner.denied {
+            display: block;
+            background: rgba(220, 38, 38, 0.25);
+            border: 1.5px solid #ef4444;
+            color: #fca5a5;
+        }
+        .modal-scan-info {
+            font-size: 0.85rem;
+            color: var(--text-light);
+            font-weight: 600;
+            min-height: 22px;
+        }
+        .modal-timer-pill {
+            display: inline-block;
+            margin-top: 8px;
+            font-size: 0.78rem;
+            font-weight: 800;
+            color: var(--gist-gold-soft);
+            background: rgba(245, 158, 11, 0.14);
+            border: 1px solid rgba(245, 158, 11, 0.45);
+            padding: 3px 10px;
+            border-radius: 999px;
+        }
+
+        .btn-submit {
+            width: 100%;
+            padding: 13px;
+            background: linear-gradient(135deg, var(--gist-green) 0%, var(--gist-gold-deep) 100%);
+            color: #ffffff;
+            border: 1px solid var(--gist-gold);
+            border-radius: 8px;
+            font-weight: 800;
+            letter-spacing: 0.6px;
+            cursor: pointer;
+            margin-top: 14px;
+            box-shadow: 0 4px 16px rgba(245, 158, 11, 0.35);
+            transition: all 0.2s;
+        }
+        .btn-submit:disabled {
+            background: #1e293b;
+            border-color: #334155;
+            color: #94a3b8;
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+
+        .id-card {
+            width: 100%;
+            max-width: 320px;
+            aspect-ratio: 59 / 91;
+            margin: 0 auto;
+            border: 3px solid var(--gist-green);
+            border-radius: 12px;
+            padding: 10px 12px;
+            text-align: center;
+            background: #ffffff;
+            color: #0f172a;
+            position: relative;
+            box-shadow: 0 0 26px rgba(245, 158, 11, 0.4);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .id-horizontal-bg {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 155%;
+            height: 155%;
+            background-image: url('logo.png');
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+            transform: translate(-50%, -50%) rotate(-18deg);
+            opacity: 0.11;
+            pointer-events: none;
+            z-index: 0;
+        }
+        .id-card::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background:
+                linear-gradient(135deg, rgba(20, 69, 47, 0.22) 0%, transparent 38%),
+                linear-gradient(315deg, rgba(245, 158, 11, 0.24) 0%, transparent 38%);
+            pointer-events: none;
+            z-index: 1;
+        }
+        .tech-corner-tl { position: absolute; top: 6px; left: 6px; width: 24px; height: 24px; border-top: 2.5px solid var(--gist-gold-deep); border-left: 2.5px solid var(--gist-gold-deep); z-index: 2; }
+        .tech-corner-br { position: absolute; bottom: 6px; right: 6px; width: 24px; height: 24px; border-bottom: 2.5px solid var(--gist-green); border-right: 2.5px solid var(--gist-green); z-index: 2; }
+        .id-card > *:not(.id-horizontal-bg):not(.tech-corner-tl):not(.tech-corner-br) { position: relative; z-index: 2; }
+
+        .id-top-header { display: flex; justify-content: space-between; align-items: center; width: 100%; margin-bottom: 2px; }
+        .school-brand-text { font-size: 6.5pt; font-weight: 900; color: var(--gist-green); text-align: center; width: 100%; letter-spacing: 0.5px; }
+        .active-badge {
+            background: var(--gist-green);
+            color: #fef3c7;
+            border: 1px solid var(--gist-gold);
+            font-size: 5.5pt;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-weight: 800;
+            position: absolute;
+            top: 10px;
+            right: 12px;
+        }
+        .preview-photo {
+            width: 82px;
+            height: 82px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 3px solid var(--gist-gold-deep);
+            margin: 4px auto;
+            background: #e2e8f0;
+            display: block;
+        }
+        .id-name-container { margin: 2px 0; }
+        .id-card h3 { margin: 0; font-size: 11pt; color: var(--gist-navy); font-weight: 900; line-height: 1.15; }
+        .role-badge {
+            display: inline-block;
+            background: var(--gist-green);
+            color: #fef3c7;
+            border: 1px solid var(--gist-gold);
+            font-size: 6.5pt;
+            padding: 1px 10px;
+            border-radius: 10px;
+            font-weight: 800;
+            margin-top: 2px;
+            letter-spacing: 1px;
+        }
+        .id-details { text-align: left; font-size: 7.8pt; padding: 2px 12px; margin: 2px auto; width: 90%; }
+        .id-details p { margin: 2px 0; color: #1e293b; font-weight: 700; display: flex; justify-content: space-between; gap: 6px; }
+        .qrcode-box { display: flex; justify-content: center; margin: 2px 0; }
+        .qrcode-box img, .qrcode-box canvas {
+            width: 120px !important;
+            height: 120px !important;
+            background: #ffffff;
+            padding: 3px;
+            border-radius: 6px;
+            border: 2.5px solid var(--gist-green);
+        }
+        .card-footer-brand { font-size: 5.8pt; color: var(--gist-green); font-weight: 900; letter-spacing: 0.5px; margin-top: 2px; }
+
+        .action-buttons { display: flex; gap: 10px; margin-top: 15px; }
+        .btn-action { flex: 1; padding: 10px; border: none; border-radius: 8px; font-weight: 700; font-size: 0.85rem; cursor: pointer; }
+        .btn-save { background: var(--gist-green-mid); color: #ffffff; border: 1px solid var(--gist-gold); }
+        .btn-print { background: var(--gist-gold-deep); color: #ffffff; }
+
+        .search-box {
+            width: 100%;
+            padding: 9px 12px;
+            border: 1px solid rgba(46, 139, 87, 0.6);
+            background: rgba(4, 15, 11, 0.88);
+            color: white;
+            border-radius: 7px;
+            margin-bottom: 12px;
+            font-size: 0.85rem;
+            outline: none;
+        }
+        .saved-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px;
+            border: 1px solid rgba(46, 139, 87, 0.45);
+            font-size: 0.85rem;
+            background: rgba(11, 35, 25, 0.82);
+            border-radius: 8px;
+            margin-bottom: 8px;
+            cursor: pointer;
+        }
+        .saved-item:hover { background: rgba(20, 69, 47, 0.95); border-color: var(--gist-gold); }
+        .saved-item img { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; border: 1.5px solid var(--gist-gold); flex-shrink: 0; }
+
+        .status-msg { margin-top: 12px; padding: 10px; border-radius: 6px; font-size: 0.85rem; font-weight: 600; display: none; text-align: center; }
+        .status-msg.error { display: block; background: #7f1d1d; color: #fecaca; border: 1px solid #b91c1c; }
+        .status-msg.success { display: block; background: #064e3b; color: #a7f3d0; border: 1px solid #10b981; }
+
+        #batchPrintContainer { display: none; }
+
+        @media print {
+            @page { size: A4 portrait; margin: 8mm; }
+            body { background: #ffffff !important; padding: 0 !important; margin: 0 !important; display: block !important; }
+            body * { visibility: hidden; }
+            #batchPrintContainer, #batchPrintContainer * { visibility: visible; }
+            #batchPrintContainer { display: block !important; position: absolute; left: 0; top: 0; width: 100%; }
+            .print-sheet {
+                display: grid !important;
+                grid-template-columns: repeat(2, 59mm);
+                grid-template-rows: repeat(2, 91mm);
+                gap: 6mm;
+                justify-content: center;
+                align-content: center;
+                width: 100%;
+                height: 278mm;
+                page-break-after: always;
+                break-after: page;
+            }
+            .print-sheet:last-child { page-break-after: auto; break-after: auto; }
+            .print-card {
+                position: relative;
+                width: 59mm !important;
+                height: 91mm !important;
+                padding: 3mm !important;
+                border: 2pt solid #14452f !important;
+                border-radius: 3.5mm !important;
+                background: #ffffff !important;
+                display: flex !important;
+                flex-direction: column;
+                justify-content: space-between;
+                align-items: center;
+                text-align: center;
+                box-sizing: border-box !important;
+                overflow: hidden !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+            .print-card-back {
+                position: relative;
+                width: 59mm !important;
+                height: 91mm !important;
+                border: 2pt solid #d97706 !important;
+                border-radius: 3.5mm !important;
+                background: #071912 !important;
+                box-sizing: border-box !important;
+                overflow: hidden !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+            .print-card-back img.back-landscape-img {
+                position: absolute !important;
+                top: 50% !important;
+                left: 50% !important;
+                width: 91mm !important;
+                height: 59mm !important;
+                object-fit: cover !important;
+                transform: translate(-50%, -50%) rotate(90deg) !important;
+                display: block !important;
+            }
+            .print-card-empty { width: 59mm !important; height: 91mm !important; visibility: hidden !important; }
+            .print-horizontal-bg {
+                position: absolute;
+                top: 50%;
+                left: 50%;
+                width: 155%;
+                height: 155%;
+                background-image: url('logo.png');
+                background-size: contain;
+                background-repeat: no-repeat;
+                background-position: center;
+                transform: translate(-50%, -50%) rotate(-18deg);
+                opacity: 0.12;
+                z-index: 0;
+            }
+            .print-card .tech-corner-tl { position: absolute; top: 2.5mm; left: 2.5mm; width: 4mm; height: 4mm; border-top: 1.5pt solid #d97706; border-left: 1.5pt solid #d97706; z-index: 2; }
+            .print-card .tech-corner-br { position: absolute; bottom: 2.5mm; right: 2.5mm; width: 4mm; height: 4mm; border-bottom: 1.5pt solid #14452f; border-right: 1.5pt solid #14452f; z-index: 2; }
+            .print-card > *:not(.print-horizontal-bg):not(.tech-corner-tl):not(.tech-corner-br) { position: relative; z-index: 2; }
+            .print-card .school-brand-text { font-size: 5.5pt; font-weight: 900; color: #14452f; }
+            .print-card .active-badge { font-size: 4.5pt !important; padding: 0.4mm 2.2mm !important; background: #14452f !important; color: #fef3c7; border-radius: 3px; font-weight: 700; position: absolute; top: 2.5mm; right: 2.5mm; }
+            .print-card .preview-photo { width: 17mm !important; height: 17mm !important; border: 1.5pt solid #d97706 !important; border-radius: 50%; object-fit: cover; margin: 0.5mm auto; }
+            .print-card h3 { font-size: 9pt !important; margin: 0.3mm 0 !important; color: #0b192c; font-weight: 900; }
+            .print-card .role-badge { font-size: 5pt !important; padding: 0.4mm 5mm !important; background: #14452f !important; color: #fef3c7; border-radius: 8px; font-weight: 800; }
+            .print-card .id-details { width: 88% !important; font-size: 6.8pt !important; padding: 0.5mm 1mm !important; }
+            .print-card .id-details p { margin: 0.3mm 0 !important; color: #1e293b; font-weight: 700; display: flex; justify-content: space-between; }
+            .print-card .qrcode-print, .print-card .qrcode-print img, .print-card .qrcode-print canvas { width: 27mm !important; height: 27mm !important; margin: 0.5mm auto; }
+            .print-card .footer-brand { font-size: 5pt !important; color: #14452f; font-weight: 900; }
+            .card-title, .action-buttons, header, .container, .bg-video, .center-modal-backdrop { display: none !important; }
+        }
+    
+
+        /* PROFESSIONAL WHITE + GIST GREEN/GOLD COLOR UPDATE
+           Visual-only overrides: registration logic, fields, IDs and event handlers remain unchanged. */
+        :root {
+            --text-light: #172b22;
+            --text-muted: #64756c;
+        }
+
+        .school-header {
+            background: rgba(7, 25, 18, 0.94);
+            border-color: rgba(245, 158, 11, 0.45);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+        }
+
+        /* Clean white panels */
+        .card {
+            background: #ffffff;
+            color: #172b22;
+            border: 1px solid #dce7df;
+            border-top: 4px solid var(--gist-green);
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.18);
+            backdrop-filter: none;
+        }
+
+        .card-title {
+            color: var(--gist-green);
+            border-bottom: 2px solid #e7eee9;
+        }
+
+        /* Form labels and section headings */
+        .form-group label,
+        .card form > div[style*="ACCOUNT ROLE"],
+        .face-trigger-header strong {
+            color: var(--gist-green) !important;
+        }
+
+        .form-control,
+        .search-box {
+            background: #ffffff;
+            color: #172b22;
+            border: 1px solid #cbd8cf;
+            box-shadow: inset 0 1px 2px rgba(7, 25, 18, 0.04);
+        }
+
+        .form-control::placeholder,
+        .search-box::placeholder {
+            color: #89968e;
+            opacity: 1;
+        }
+
+        .form-control:focus,
+        .search-box:focus {
+            border-color: var(--gist-green-bright);
+            box-shadow: 0 0 0 3px rgba(46, 139, 87, 0.13);
+        }
+
+        .form-control:disabled,
+        .form-control:read-only {
+            background: #f1f5f2;
+            color: #64756c;
+        }
+
+        input[type="file"].form-control {
+            background: #f8faf8;
+            color: #34483c;
+        }
+
+        input[type="file"]::file-selector-button {
+            background: #e8f1eb;
+            color: var(--gist-green);
+            border: 1px solid #cbd8cf;
+            border-radius: 5px;
+            padding: 6px 10px;
+            margin-right: 10px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .role-btn {
+            background: #f7faf8;
+            border: 1px solid #cbd8cf;
+            color: #52645a;
+        }
+
+        .role-btn.active {
+            background: linear-gradient(135deg, #14452f 0%, #1e5631 100%);
+            border-color: var(--gist-gold);
+            color: #fff8e6;
+            box-shadow: 0 3px 10px rgba(20, 69, 47, 0.16);
+        }
+
+        .teacher-subjects-box {
+            background: #f5f8f6;
+            border: 1px solid #d7e3da;
+        }
+
+        .teacher-subjects-box > label {
+            color: var(--gist-green) !important;
+        }
+
+        .subject-chip {
+            background: #eaf3ed;
+            border: 1px solid #b8d0bf;
+            color: #14452f;
+        }
+
+        .face-trigger-box {
+            background: #f8faf8;
+            border: 1px solid #d9e5dc;
+        }
+
+        .face-status-text {
+            color: #64756c;
+        }
+
+        .face-badge {
+            background: #fff6df;
+            color: #946000;
+            border-color: #e9bd55;
+        }
+
+        .btn-open-modal {
+            background: var(--gist-green);
+            color: #ffffff;
+            border-color: var(--gist-green);
+        }
+
+        .btn-open-modal:hover:not(:disabled) {
+            background: var(--gist-gold);
+            border-color: var(--gist-gold);
+            color: #172b22;
+        }
+
+        .btn-submit {
+            background: linear-gradient(135deg, #14452f 0%, #247044 100%);
+            color: #ffffff;
+            border: 1px solid #d99a18;
+            box-shadow: 0 4px 12px rgba(20, 69, 47, 0.18);
+        }
+
+        .btn-submit:hover:not(:disabled) {
+            background: linear-gradient(135deg, #1e5631 0%, #2e8b57 100%);
+        }
+
+        .btn-submit:disabled {
+            background: #e5ebe7;
+            border-color: #d4ddd7;
+            color: #89968e;
+            box-shadow: none;
+        }
+
+        /* Saved-member list */
+        .saved-item {
+            background: #f8faf8;
+            color: #26392e;
+            border: 1px solid #dce7df;
+        }
+
+        .saved-item:hover {
+            background: #edf5ef;
+            border-color: var(--gist-green-bright);
+        }
+
+        .saved-item img {
+            border-color: var(--gist-gold);
+        }
+
+        /* Face scanner dialog */
+        .center-modal-backdrop {
+            background: rgba(3, 18, 11, 0.72);
+        }
+
+        .center-scanner-box {
+            background: #ffffff;
+            color: #172b22;
+            border: 2px solid var(--gist-gold);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+        }
+
+        .modal-title {
+            color: var(--gist-green);
+        }
+
+        .btn-close-modal {
+            background: #f1f5f2;
+            border: 1px solid #d5dfd8;
+            color: #34483c;
+        }
+
+        .modal-scan-info {
+            color: #52645a;
+        }
+
+        .modal-timer-pill {
+            color: #805500;
+            background: #fff7e5;
+            border-color: #f0d28c;
+        }
+
+        /* Keep the existing ID preview white, with restrained GIST accents */
+        .id-card {
+            border-color: var(--gist-green);
+            box-shadow: 0 8px 22px rgba(20, 69, 47, 0.14);
+        }
+
+        .preview-photo {
+            border-color: var(--gist-gold);
+        }
+
+        .qrcode-box img,
+        .qrcode-box canvas {
+            border-color: var(--gist-green);
+        }
+
+        .action-buttons .btn-save {
+            background: var(--gist-green);
+            color: #ffffff;
+            border-color: var(--gist-green);
+        }
+
+        .action-buttons .btn-print {
+            background: var(--gist-gold);
+            color: #172b22;
+        }
+
+        .status-msg.error {
+            background: #fff1f0;
+            color: #a12828;
+            border-color: #efb4b0;
+        }
+
+        .status-msg.success {
+            background: #edf8f0;
+            color: #17613a;
+            border-color: #a8d6b7;
+        }
+
+        @media (max-width: 640px) {
+            .card { padding: 18px; }
+            .school-header { padding: 14px 18px; }
+        }
+
+    
+
+        /* HIGH-CONTRAST FORM + MEMBER LIST READABILITY FIX */
+        .card {
+            background: #ffffff !important;
+            color: #123326 !important;
+            border: 1.5px solid #b8cfc0 !important;
+            border-top: 4px solid #14452f !important;
+        }
+        .card-title {
+            color: #103d2b !important;
+            border-bottom: 2px solid #d5e3d9 !important;
+        }
+        .card form,
+        .card form p,
+        .card form small,
+        .card form span,
+        .card form div:not(.face-badge),
+        .card > div,
+        .card label,
+        .face-status-text {
+            color: #183b2c;
+        }
+        .form-group label,
+        .card form > div[style*="ACCOUNT ROLE"],
+        .face-trigger-header strong,
+        .teacher-subjects-box > label {
+            color: #12432e !important;
+            font-weight: 800 !important;
+        }
+        .form-control,
+        .search-box {
+            background: #ffffff !important;
+            color: #172b22 !important;
+            border: 1.5px solid #9db5a5 !important;
+            box-shadow: inset 0 1px 2px rgba(7,25,18,.06) !important;
+        }
+        .form-control::placeholder,
+        .search-box::placeholder {
+            color: #687b70 !important;
+            opacity: 1 !important;
+        }
+        .form-control:focus,
+        .search-box:focus {
+            border-color: #237348 !important;
+            box-shadow: 0 0 0 3px rgba(35,115,72,.18) !important;
+        }
+        .role-btn {
+            background: #f4f8f5 !important;
+            color: #294638 !important;
+            border: 1.5px solid #a9c0b0 !important;
+        }
+        .role-btn.active {
+            background: #175337 !important;
+            color: #ffffff !important;
+            border: 1.5px solid #d28a08 !important;
+        }
+        .teacher-subjects-box,
+        .face-trigger-box {
+            background: #f3f8f4 !important;
+            border: 1.5px solid #bfd2c4 !important;
+        }
+        .face-status-text { color: #405b4b !important; }
+        .face-badge {
+            background: #fff4d6 !important;
+            color: #744800 !important;
+            border: 1px solid #d69a20 !important;
+        }
+        .saved-item {
+            background: #f5f9f6 !important;
+            color: #183b2c !important;
+            border: 1.5px solid #bfd2c4 !important;
+        }
+        .saved-item span,
+        .saved-item div,
+        .saved-item p,
+        .saved-item strong,
+        .saved-item small {
+            color: #183b2c !important;
+            opacity: 1 !important;
+        }
+        .saved-item:hover {
+            background: #eaf3ed !important;
+            border-color: #2e8b57 !important;
+        }
+        .btn-submit:disabled {
+            background: #dce7df !important;
+            color: #52685b !important;
+            border-color: #b9cbbf !important;
+            opacity: 1 !important;
+        }
+        .card input[type="checkbox"] { accent-color: #175337; }
+        .card button:focus-visible,
+        .card input:focus-visible,
+        .card select:focus-visible {
+            outline: 3px solid rgba(217,119,6,.45);
+            outline-offset: 2px;
+        }
+
+    </style>
+</head>
+<body>
+
+    <header class="school-header">
+        <div class="header-left">
+            <div class="school-logo-container">
+                <img src="logo.png" alt="GIST Logo" class="school-logo" onerror="this.src='https://gist.edu.ph/wp-content/uploads/2021/08/gist-logo-new-197x197.png'">
+            </div>
+            <div class="school-title">
+                <h1>Gateways Institute of Science and Technology</h1>
+                <div class="chronosync-brand">
+                    <svg class="chrono-emblem" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <defs>
+                            <linearGradient id="goldGrad" x1="0" y1="0" x2="100" y2="100">
+                                <stop offset="0%" stop-color="#fef3c7"/>
+                                <stop offset="50%" stop-color="#f59e0b"/>
+                                <stop offset="100%" stop-color="#d97706"/>
+                            </linearGradient>
+                            <linearGradient id="greenGrad" x1="0" y1="0" x2="100" y2="100">
+                                <stop offset="0%" stop-color="#34d399"/>
+                                <stop offset="100%" stop-color="#14452f"/>
+                            </linearGradient>
+                        </defs>
+                        <g class="chrono-orbit">
+                            <ellipse cx="50" cy="50" rx="44" ry="22" transform="rotate(-28 50 50)" stroke="url(#goldGrad)" stroke-width="4" stroke-dasharray="140 35"/>
+                            <circle cx="88" cy="30" r="3.5" fill="#fef3c7"/>
+                        </g>
+                        <path d="M 74 28 A 32 32 0 1 0 74 72" stroke="url(#goldGrad)" stroke-width="8.5" stroke-linecap="round"/>
+                        <path d="M 68 33 A 24 24 0 1 0 68 67" stroke="url(#greenGrad)" stroke-width="3.5" stroke-linecap="round"/>
+                        <circle cx="50" cy="50" r="3.5" fill="#f59e0b"/>
+                        <line x1="50" y1="50" x2="36" y2="38" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>
+                        <line class="chrono-hand" x1="50" y1="50" x2="66" y2="35" stroke="#f59e0b" stroke-width="2.5" stroke-linecap="round"/>
+                    </svg>
+                    <div class="chrono-wordmark">
+                        <span class="chrono-name">CHRONOSYNC</span>
+                        <span class="chrono-tagline">SYNC TODAY. INNOVATE TOMORROW.</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="header-actions">
+            <a href="/homepage.html" class="btn-nav">↪ Log out</a>
+        </div>
+    </header>
+
+    <div style="width: 100%; max-width: 1440px;">
+        <div class="container">
+            <!-- 1. Registration Form -->
+            <section class="card">
+                <div class="card-title">📋 Member Registration & Biometric Enrollment</div>
+                <form id="regForm" onsubmit="handleRegister(event)">
+                    <div style="font-size: 0.8rem; font-weight: 700; color: var(--gist-gold-soft); margin-bottom: 6px; letter-spacing: 0.5px;">ACCOUNT ROLE</div>
+                    <div class="role-selector">
+                        <button type="button" class="role-btn active" id="btnStudent" onclick="setRole('Student')">🎓 Student</button>
+                        <button type="button" class="role-btn" id="btnTeacher" onclick="setRole('Teacher')">👨‍🏫 Teacher / Faculty</button>
+                    </div>
+
+                    <div class="form-group">
+                        <label>FULL NAME *</label>
+                        <input type="text" id="fullName" class="form-control" required placeholder="Surname, First Name M.I.">
+                    </div>
+
+                    <div class="form-group">
+                        <label>SCHOOL ID NUMBER *</label>
+                        <input type="text" id="idNumber" class="form-control" required placeholder="e.g., GIST-2026-001">
+                    </div>
+
+                    <div id="studentFields">
+                        <div class="form-group">
+                            <label>COURSE / STRAND & SECTION *</label>
+                            <input type="text" id="gradeSection" class="form-control" required placeholder="e.g., ITS 2nd Year - Sec A / ICT 1203">
+                        </div>
+
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                            <div class="form-group">
+                                <label>GUARDIAN NAME *</label>
+                                <input type="text" id="guardianName" class="form-control" required placeholder="Guardian Full Name">
+                            </div>
+                            <div class="form-group">
+                                <label>GUARDIAN CONTACT *</label>
+                                <input type="text" id="guardianContact" class="form-control" required placeholder="09XX-XXX-XXXX">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="teacherFields" style="display: none;">
+                        <div class="form-group">
+                            <label>DEPARTMENT / LEVEL *</label>
+                            <select id="teacherLevel" class="form-control">
+                                <option value="College / Techvoc">College / Techvoc (ITS, HRS, ICT)</option>
+                                <option value="Senior High School (SHS)">Senior High School (SHS - Grade 11 & 12)</option>
+                                <option value="College & SHS">Both College & SHS</option>
+                            </select>
+                        </div>
+
+                        <div class="teacher-subjects-box">
+                            <label style="margin-bottom: 8px; display: block;">ASSIGNED SUBJECTS & SECTIONS (Hawak na Klase) *</label>
+                            <div class="subject-input-grid">
+                                <input type="text" id="subjNameInput" class="form-control" placeholder="Subject (e.g., SAD / PHP)">
+                                <input type="text" id="subjClassInput" class="form-control" placeholder="Section/Set (e.g., ITS-2A)">
+                                <input type="text" id="subjRoomInput" class="form-control" placeholder="Room (e.g., Rm 302)">
+                                <button type="button" class="btn-add-subj" onclick="addTeacherSubject()">+ Add</button>
+                            </div>
+                            <div id="teacherSubjectList" class="subject-chip-list">
+                                <span style="font-size: 0.78rem; color: #94a3b8;">No subjects added yet. Add all subjects handled by this teacher.</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label>1. UPLOAD PROFILE PHOTO *</label>
+                        <input type="file" id="photoFile" class="form-control" accept="image/*" required onchange="previewImage(event)">
+                    </div>
+
+                    <div class="face-trigger-box">
+                        <div class="face-trigger-header">
+                            <strong style="font-size: 0.82rem; color: var(--gist-gold-soft);">2. AUTO FACE SCANNER</strong>
+                            <span id="faceVerifyBadge" class="face-badge">PENDING SCAN</span>
+                        </div>
+                        <button type="button" id="btnOpenCenterScanner" class="btn-open-modal" onclick="openCenteredFaceScanner()" disabled>
+                            🎯 Start Auto Face Scan
+                        </button>
+                        <div id="faceStatusText" class="face-status-text">
+                            Upload your photo first, then start auto face scan in the center box.
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn-submit" id="submitBtn" disabled>🚀 GENERATE ID & QR CODE</button>
+                </form>
+                <div id="regStatus" class="status-msg"></div>
+            </section>
+
+            <!-- 2. Digital ID Preview -->
+            <section class="card">
+                <div class="card-title">🆔 Digital School ID Card</div>
+                <div class="id-card" id="idCardToPrint">
+                    <div class="tech-corner-tl"></div>
+                    <div class="tech-corner-br"></div>
+                    <div class="id-horizontal-bg"></div>
+
+                    <div class="id-top-header">
+                        <span class="school-brand-text">GATEWAYS INSTITUTE</span>
+                        <span class="active-badge">VERIFIED</span>
+                    </div>
+
+                    <div>
+                        <img id="previewImg" src="https://via.placeholder.com/150?text=No+Photo" alt="Photo" class="preview-photo" onerror="this.src='https://via.placeholder.com/150?text=No+Photo'">
+                        <div class="id-name-container">
+                            <h3 id="cardName">Full Name</h3>
+                            <div id="cardRoleBadge" class="role-badge">STUDENT</div>
+                        </div>
+                    </div>
+
+                    <div class="id-details">
+                        <p><span>ID No:</span> <strong id="cardId">---</strong></p>
+                        <p><span id="cardDeptLabel">Course/Sec:</span> <strong id="cardGrade">---</strong></p>
+                        <p><span id="cardExtraLabel">Guardian:</span> <strong id="cardContact">---</strong></p>
+                    </div>
+
+                    <div id="qrcode" class="qrcode-box"></div>
+                    <div class="card-footer-brand">CHRONOSYNC · GIST ANTIPOLO</div>
+                </div>
+
+                <div class="action-buttons">
+                    <button type="button" class="btn-action btn-save" onclick="downloadQR()">📥 Save QR Image</button>
+                    <button type="button" class="btn-action btn-print" onclick="window.print()">🖨️ Print Front & Back</button>
+                </div>
+            </section>
+
+            <!-- 3. Saved IDs Sidebar -->
+            <section class="card">
+                <div class="card-title">
+                    👥 Registered IDs (Select up to 4)
+                    <span id="savedCount" style="font-size:0.8rem; background:var(--gist-gold-deep); color:white; padding:2px 8px; border-radius:10px; margin-left:auto;">0</span>
+                </div>
+                <input type="text" id="searchInput" class="search-box" placeholder="Search ID, Name, Course, or Subject..." onkeyup="filterSaved()">
+                <div id="savedList" style="max-height: 490px; overflow-y: auto;"></div>
+            </section>
+        </div>
+    </div>
+
+    <!-- CENTERED FACE SCANNER MODAL BOX -->
+    <div id="centerFaceModal" class="center-modal-backdrop" role="dialog" aria-modal="true">
+        <div class="center-scanner-box">
+            <div class="modal-top-bar">
+                <h3 class="modal-title">🔒 Face Identity Verification</h3>
+                <button type="button" class="btn-close-modal" onclick="closeCenteredFaceScanner()">✕ Close</button>
+            </div>
+
+            <div id="centerVerdictBanner" class="center-verdict-banner"></div>
+
+            <div class="modal-cam-frame">
+                <video id="modalFaceVideo" autoplay muted playsinline></video>
+                <div id="scannerOval" class="scanner-oval"></div>
+            </div>
+
+            <div id="modalScanInfo" class="modal-scan-info">Scanning face automatically...</div>
+            <div id="modalTimerPill" class="modal-timer-pill">Mismatch window: 7.0s</div>
+        </div>
+    </div>
+
+    <div id="batchPrintContainer"></div>
+
+    <script>
+        const DEFAULT_AVATAR = 'https://via.placeholder.com/150?text=GIST';
+        const FACE_MODEL_URLS = [
+            './models/',
+            'https://cdn.jsdelivr.net/gh/vladmandic/face-api/model/',
+            'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/'
+        ];
+        const MATCH_THRESHOLD = 0.52;
+        const MISMATCH_TIMEOUT_MS = 7000;
+
+        let currentRole = 'Student';
+        let photoBase64 = '';
+        let savedMembers = [];
+        let selectedForPrintIds = [];
+        let teacherSubjects = [];
+
+        let modelsLoaded = false;
+        let activeModelUrl = '';
+        let referenceDescriptor = null;
+        let faceStream = null;
+        let faceVerified = false;
+        let capturedFaceDescriptor = null;
+        let capturedLiveSelfie = '';
+        let scanIntervalId = null;
+        let countdownIntervalId = null;
+        let scanStartTime = 0;
+        let isScanningBusy = false;
+
+        window.addEventListener('DOMContentLoaded', async () => {
+            loadMembersFromServer();
+            await loadFaceModels();
+        });
+
+        async function waitForFaceApiScript(timeoutMs = 5000) {
+            const start = Date.now();
+            while (typeof faceapi === 'undefined' && Date.now() - start < timeoutMs) {
+                await new Promise(r => setTimeout(r, 150));
+            }
+            return typeof faceapi !== 'undefined';
+        }
+
+        async function initTfBackendSafe() {
+            if (typeof faceapi === 'undefined' || !faceapi.tf) return false;
+            try {
+                await faceapi.tf.ready();
+                const currentBackend = faceapi.tf.getBackend();
+                if (!currentBackend || currentBackend === 'webgl') {
+                    await faceapi.tf.setBackend('cpu');
+                    await faceapi.tf.ready();
+                }
+                return true;
+            } catch (err) {
+                try {
+                    await faceapi.tf.setBackend('cpu');
+                    await faceapi.tf.ready();
+                    return true;
+                } catch (cpuErr) {
+                    console.error('CPU backend fallback failed:', cpuErr);
+                    return false;
+                }
+            }
+        }
+
+        async function loadFaceModels() {
+            if (modelsLoaded && activeModelUrl) return true;
+            const statusEl = document.getElementById('faceStatusText');
+
+            const scriptReady = await waitForFaceApiScript(5000);
+            if (!scriptReady) {
+                statusEl.innerText = '⚠️ Face library failed to load.';
+                return false;
+            }
+
+            statusEl.innerText = '⏳ Initializing face AI engine (CPU mode)...';
+            const backendReady = await initTfBackendSafe();
+            if (!backendReady) {
+                statusEl.innerText = '❌ Could not initialize TensorFlow backend.';
+                return false;
+            }
+
+            statusEl.innerText = '⏳ Loading face recognition models...';
+
+            for (const url of FACE_MODEL_URLS) {
+                try {
+                    await Promise.all([
+                        faceapi.nets.tinyFaceDetector.loadFromUri(url),
+                        faceapi.nets.faceLandmark68Net.loadFromUri(url),
+                        faceapi.nets.faceRecognitionNet.loadFromUri(url)
+                    ]);
+                    modelsLoaded = true;
+                    activeModelUrl = url;
+                    statusEl.innerText = photoBase64
+                        ? '🔍 Analyzing uploaded photo face...'
+                        : '✅ Face AI ready (CPU mode). Upload your photo first.';
+                    return true;
+                } catch (err) {
+                    console.warn('Model load failed from:', url, err);
+                }
+            }
+
+            modelsLoaded = false;
+            statusEl.innerText = '❌ Could not load face AI models from ./models/ or CDN.';
+            return false;
+        }
+
+        async function analyzeUploadedPhotoFace() {
+            if (!photoBase64) return;
+            const statusEl = document.getElementById('faceStatusText');
+            const ok = await loadFaceModels();
+            if (!ok) return;
+
+            statusEl.innerText = '🔍 Analyzing uploaded photo face...';
+            try {
+                const img = await faceapi.fetchImage(photoBase64);
+                const detection = await faceapi
+                    .detectSingleFace(img, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.35 }))
+                    .withFaceLandmarks()
+                    .withFaceDescriptor();
+
+                if (!detection) {
+                    referenceDescriptor = null;
+                    document.getElementById('btnOpenCenterScanner').disabled = true;
+                    statusEl.innerText = '❌ No clear face detected in uploaded photo. Please choose a clear face photo.';
+                    return;
+                }
+
+                referenceDescriptor = detection.descriptor;
+                document.getElementById('btnOpenCenterScanner').disabled = false;
+                statusEl.innerText = '✅ Uploaded photo face enrolled! Click "Start Auto Face Scan".';
+            } catch (err) {
+                console.error(err);
+                statusEl.innerText = '⚠️ Error reading uploaded photo for face matching.';
+            }
+        }
+
+        function setRole(role) {
+            currentRole = role;
+            const isStudent = role === 'Student';
+
+            document.getElementById('btnStudent').classList.toggle('active', isStudent);
+            document.getElementById('btnTeacher').classList.toggle('active', !isStudent);
+
+            document.getElementById('studentFields').style.display = isStudent ? 'block' : 'none';
+            document.getElementById('teacherFields').style.display = isStudent ? 'none' : 'block';
+
+            document.getElementById('gradeSection').required = isStudent;
+            document.getElementById('guardianName').required = isStudent;
+            document.getElementById('guardianContact').required = isStudent;
+
+            document.getElementById('cardRoleBadge').innerText = role.toUpperCase();
+            document.getElementById('cardDeptLabel').innerText = isStudent ? 'Course/Sec:' : 'Department:';
+            document.getElementById('cardExtraLabel').innerText = isStudent ? 'Guardian:' : 'Subjects:';
+            document.getElementById('cardContact').innerText = isStudent ? '---' : `${teacherSubjects.length} Subject(s)`;
+        }
+
+        function addTeacherSubject() {
+            const subj = document.getElementById('subjNameInput').value.trim().toUpperCase();
+            const sec = document.getElementById('subjClassInput').value.trim().toUpperCase();
+            const room = document.getElementById('subjRoomInput').value.trim().toUpperCase() || 'TBA';
+
+            if (!subj || !sec) {
+                alert('⚠️ Please enter both Subject and Section/Set.');
+                return;
+            }
+            teacherSubjects.push({ subject: subj, section: sec, room });
+            document.getElementById('subjNameInput').value = '';
+            document.getElementById('subjClassInput').value = '';
+            document.getElementById('subjRoomInput').value = '';
+            renderTeacherSubjects();
+        }
+
+        function removeTeacherSubject(index) {
+            teacherSubjects.splice(index, 1);
+            renderTeacherSubjects();
+        }
+
+        function renderTeacherSubjects() {
+            const listEl = document.getElementById('teacherSubjectList');
+            if (teacherSubjects.length === 0) {
+                listEl.innerHTML = '<span style="font-size: 0.78rem; color: #94a3b8;">No subjects added yet. Add all subjects handled by this teacher.</span>';
+            } else {
+                listEl.innerHTML = teacherSubjects.map((s, idx) => `
+                    <span class="subject-chip">
+                        ${s.subject} · ${s.section} (${s.room})
+                        <button type="button" onclick="removeTeacherSubject(${idx})" title="Remove">✕</button>
+                    </span>
+                `).join('');
+            }
+            if (currentRole === 'Teacher') {
+                document.getElementById('cardContact').innerText = `${teacherSubjects.length} Subject(s)`;
+            }
+        }
+
+        function resetFaceVerification() {
+            faceVerified = false;
+            capturedFaceDescriptor = null;
+            capturedLiveSelfie = '';
+            const badge = document.getElementById('faceVerifyBadge');
+            badge.className = 'face-badge';
+            badge.innerText = 'PENDING SCAN';
+            document.getElementById('submitBtn').disabled = true;
+        }
+
+        function previewImage(event) {
+            const file = event.target.files[0];
+            resetFaceVerification();
+            referenceDescriptor = null;
+            document.getElementById('btnOpenCenterScanner').disabled = true;
+
+            if (!file) {
+                photoBase64 = '';
+                document.getElementById('previewImg').src = DEFAULT_AVATAR;
+                return;
+            }
+            if (file.size > 2 * 1024 * 1024) {
+                alert('⚠️ Image is too large. Please choose a photo under 2MB.');
+                event.target.value = '';
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = async function() {
+                photoBase64 = reader.result;
+                document.getElementById('previewImg').src = photoBase64;
+                await analyzeUploadedPhotoFace();
+            };
+            reader.readAsDataURL(file);
+        }
+
+        async function openCenteredFaceScanner() {
+            if (!referenceDescriptor && photoBase64) {
+                await analyzeUploadedPhotoFace();
+            }
+            if (!referenceDescriptor) {
+                alert('⚠️ Please upload a clear photo with a face first.');
+                return;
+            }
+
+            resetFaceVerification();
+
+            const modal = document.getElementById('centerFaceModal');
+            const verdict = document.getElementById('centerVerdictBanner');
+            const oval = document.getElementById('scannerOval');
+            const info = document.getElementById('modalScanInfo');
+            const timerPill = document.getElementById('modalTimerPill');
+            const video = document.getElementById('modalFaceVideo');
+
+            verdict.className = 'center-verdict-banner';
+            verdict.innerText = '';
+            oval.className = 'scanner-oval';
+            info.innerText = 'Look straight at the camera for automatic verification...';
+            timerPill.innerText = 'Mismatch window: 7.0s';
+            modal.classList.add('active');
+
+            try {
+                stopCameraOnly();
+                faceStream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+                    audio: false
+                });
+                video.srcObject = faceStream;
+                await video.play();
+            } catch (err) {
+                verdict.className = 'center-verdict-banner denied';
+                verdict.innerText = 'DENIED — Camera unavailable';
+                info.innerText = 'Allow camera access and try again.';
+                setTimeout(() => closeCenteredFaceScanner(), 2000);
+                return;
+            }
+
+            scanStartTime = Date.now();
+            isScanningBusy = false;
+
+            countdownIntervalId = setInterval(() => {
+                const elapsed = Date.now() - scanStartTime;
+                const remaining = Math.max(0, (MISMATCH_TIMEOUT_MS - elapsed) / 1000);
+                timerPill.innerText = `Checking match: ${remaining.toFixed(1)}s left`;
+            }, 100);
+
+            scanIntervalId = setInterval(async () => {
+                if (isScanningBusy) return;
+                const elapsed = Date.now() - scanStartTime;
+
+                if (elapsed >= MISMATCH_TIMEOUT_MS) {
+                    handleScanDenied('Face is not match');
+                    return;
+                }
+
+                isScanningBusy = true;
+                try {
+                    if (video.readyState < 2) {
+                        isScanningBusy = false;
+                        return;
+                    }
+
+                    const liveDet = await faceapi
+                        .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }))
+                        .withFaceLandmarks()
+                        .withFaceDescriptor();
+
+                    if (!liveDet) {
+                        info.innerText = 'Position your face inside the oval guide...';
+                        isScanningBusy = false;
+                        return;
+                    }
+
+                    const distance = faceapi.euclideanDistance(referenceDescriptor, liveDet.descriptor);
+                    if (distance <= MATCH_THRESHOLD) {
+                        const snapCanvas = document.createElement('canvas');
+                        snapCanvas.width = video.videoWidth || 320;
+                        snapCanvas.height = video.videoHeight || 240;
+                        snapCanvas.getContext('2d').drawImage(video, 0, 0, snapCanvas.width, snapCanvas.height);
+
+                        capturedLiveSelfie = snapCanvas.toDataURL('image/jpeg', 0.85);
+                        capturedFaceDescriptor = Array.from(liveDet.descriptor);
+                        handleScanVerified(distance);
+                        return;
+                    } else {
+                        info.innerText = 'Comparing live face with uploaded photo...';
+                    }
+                } catch (e) {
+                    console.warn('Frame scan check error:', e);
+                }
+                isScanningBusy = false;
+            }, 450);
+        }
+
+        function clearScannerTimers() {
+            if (scanIntervalId) { clearInterval(scanIntervalId); scanIntervalId = null; }
+            if (countdownIntervalId) { clearInterval(countdownIntervalId); countdownIntervalId = null; }
+            isScanningBusy = false;
+        }
+
+        function stopCameraOnly() {
+            if (faceStream) {
+                faceStream.getTracks().forEach(track => track.stop());
+                faceStream = null;
+            }
+            const video = document.getElementById('modalFaceVideo');
+            if (video) video.srcObject = null;
+        }
+
+        function handleScanVerified(distance) {
+            clearScannerTimers();
+            faceVerified = true;
+
+            const verdict = document.getElementById('centerVerdictBanner');
+            const oval = document.getElementById('scannerOval');
+            const info = document.getElementById('modalScanInfo');
+            const badge = document.getElementById('faceVerifyBadge');
+
+            oval.className = 'scanner-oval matched';
+            verdict.className = 'center-verdict-banner verified';
+            verdict.innerText = '✓ VERIFIED';
+            info.innerText = `Face matched (${Math.round((1 - distance) * 100)}% similarity). Closing scanner...`;
+
+            badge.className = 'face-badge verified';
+            badge.innerText = '✓ VERIFIED';
+            document.getElementById('faceStatusText').innerText = '✅ Face automatically verified! You can now generate ID & QR.';
+            document.getElementById('submitBtn').disabled = false;
+
+            setTimeout(() => {
+                closeCenteredFaceScanner();
+            }, 1100);
+        }
+
+        function handleScanDenied(reasonMessage) {
+            clearScannerTimers();
+            resetFaceVerification();
+
+            const verdict = document.getElementById('centerVerdictBanner');
+            const oval = document.getElementById('scannerOval');
+            const info = document.getElementById('modalScanInfo');
+            const badge = document.getElementById('faceVerifyBadge');
+
+            oval.className = 'scanner-oval denied';
+            verdict.className = 'center-verdict-banner denied';
+            verdict.innerText = '✕ DENIED';
+            info.innerText = reasonMessage;
+
+            badge.className = 'face-badge denied';
+            badge.innerText = '✕ DENIED';
+            document.getElementById('faceStatusText').innerText = `❌ ${reasonMessage}. Click "Start Auto Face Scan" to try again.`;
+
+            setTimeout(() => {
+                closeCenteredFaceScanner();
+            }, 1300);
+        }
+
+        function closeCenteredFaceScanner() {
+            clearScannerTimers();
+            stopCameraOnly();
+            document.getElementById('centerFaceModal').classList.remove('active');
+        }
+
+        async function loadMembersFromServer() {
+            try {
+                const res = await fetch('/api/members');
+                const data = await res.json();
+                if (data.success && Array.isArray(data.members)) {
+                    savedMembers = data.members.map(m => ({
+                        id: m.MemberID || m.id || '',
+                        name: m.FullName || m.name || '',
+                        role: m.Role || m.role || 'Student',
+                        grade: m.DepartmentOrCourse || m.grade || 'N/A',
+                        guardianName: m.GuardianName || m.guardianName || '',
+                        guardianContact: m.GuardianContact || m.guardianContact || 'N/A',
+                        subjects: m.Subjects || m.subjects || [],
+                        photo: m.Photo || m.photo || DEFAULT_AVATAR
+                    }));
+                    updateSavedListUI();
+                }
+            } catch (err) { console.error('Failed to load shared members:', err); }
+        }
+
+        function renderCardPreview(member) {
+            const isStudent = (member.role || 'Student') === 'Student';
+            document.getElementById('cardName').innerText = member.name || 'Full Name';
+            document.getElementById('cardId').innerText = member.id || '---';
+            document.getElementById('cardGrade').innerText = member.grade || 'N/A';
+            document.getElementById('cardRoleBadge').innerText = (member.role || 'STUDENT').toUpperCase();
+            document.getElementById('cardDeptLabel').innerText = isStudent ? 'Course/Sec:' : 'Department:';
+            document.getElementById('cardExtraLabel').innerText = isStudent ? 'Guardian:' : 'Subjects:';
+            document.getElementById('cardContact').innerText = isStudent
+                ? (member.guardianContact || 'N/A')
+                : `${(member.subjects || []).length} Subject(s)`;
+            document.getElementById('previewImg').src = member.photo || DEFAULT_AVATAR;
+
+            const qrContainer = document.getElementById('qrcode');
+            qrContainer.innerHTML = '';
+            if (member.id) { new QRCode(qrContainer, { text: member.id, width: 140, height: 140 }); }
+        }
+
+        async function handleRegister(event) {
+            event.preventDefault();
+            const id = document.getElementById('idNumber').value.trim().toUpperCase();
+            const name = document.getElementById('fullName').value.trim();
+            const statusBox = document.getElementById('regStatus');
+            const submitBtn = document.getElementById('submitBtn');
+
+            if (!faceVerified) {
+                statusBox.className = 'status-msg error';
+                statusBox.innerText = '⚠️ Face must be verified first before generating ID.';
+                return;
+            }
+
+            let grade = '';
+            let guardianName = '';
+            let guardianContact = '';
+
+            if (currentRole === 'Student') {
+                grade = document.getElementById('gradeSection').value.trim();
+                guardianName = document.getElementById('guardianName').value.trim();
+                guardianContact = document.getElementById('guardianContact').value.trim();
+                if (!id || !name || !grade || !guardianName || !guardianContact) {
+                    statusBox.className = 'status-msg error';
+                    statusBox.innerText = '⚠️ Please fill in all required (*) student & guardian fields.';
+                    return;
+                }
+            } else {
+                grade = document.getElementById('teacherLevel').value;
+                if (!id || !name || teacherSubjects.length === 0) {
+                    statusBox.className = 'status-msg error';
+                    statusBox.innerText = '⚠️ Please enter Teacher Name, ID, and at least 1 assigned subject.';
+                    return;
+                }
+            }
+
+            if (savedMembers.some(m => String(m.id).trim().toUpperCase() === id)) {
+                statusBox.className = 'status-msg error';
+                statusBox.innerText = `❌ ID "${id}" is already registered in ChronoSync!`;
+                return;
+            }
+
+            const payload = {
+                memberId: id,
+                fullName: name,
+                role: currentRole,
+                departmentOrCourse: grade,
+                guardianName: currentRole === 'Student' ? guardianName : '',
+                guardianContact: currentRole === 'Student' ? guardianContact : '',
+                subjects: currentRole === 'Teacher' ? teacherSubjects : [],
+                photo: photoBase64 || DEFAULT_AVATAR,
+                faceSnapshot: capturedLiveSelfie,
+                faceDescriptor: capturedFaceDescriptor
+            };
+
+            submitBtn.disabled = true;
+            try {
+                const response = await fetch('/api/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const result = await response.json();
+
+                if (result.success) {
+                    renderCardPreview({
+                        id,
+                        name,
+                        role: currentRole,
+                        grade,
+                        guardianContact,
+                        subjects: teacherSubjects,
+                        photo: photoBase64 || DEFAULT_AVATAR
+                    });
+                    await loadMembersFromServer();
+                    statusBox.className = 'status-msg success';
+                    statusBox.innerText = '✅ Verified Face & Member ID Registered Successfully!';
+                    document.getElementById('regForm').reset();
+                    photoBase64 = '';
+                    referenceDescriptor = null;
+                    document.getElementById('btnOpenCenterScanner').disabled = true;
+                    teacherSubjects = [];
+                    renderTeacherSubjects();
+                    resetFaceVerification();
+                    setRole(currentRole);
+                } else {
+                    statusBox.className = 'status-msg error';
+                    statusBox.innerText = '❌ ' + (result.error || 'Error saving registration.');
+                    submitBtn.disabled = false;
+                }
+            } catch (err) {
+                statusBox.className = 'status-msg error';
+                statusBox.innerText = '⚠️ Connection error with server.';
+                submitBtn.disabled = false;
+            }
+        }
+
+        function downloadQR() {
+            const qrImg = document.querySelector('#qrcode img');
+            const qrCanvas = document.querySelector('#qrcode canvas');
+            const dataUrl = (qrImg && qrImg.src) ? qrImg.src : (qrCanvas ? qrCanvas.toDataURL('image/png') : '');
+            if (!dataUrl) { alert('Please generate or select an ID & QR code first!'); return; }
+            const a = document.createElement('a');
+            a.href = dataUrl;
+            a.download = `ChronoSync_GIST_QR_${document.getElementById('cardId').innerText}.png`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+
+        function updateSavedListUI() {
+            const listContainer = document.getElementById('savedList');
+            document.getElementById('savedCount').innerText = savedMembers.length;
+            listContainer.innerHTML = '';
+
+            if (savedMembers.length === 0) {
+                listContainer.innerHTML = '<div style="text-align:center; color:#94a3b8; padding:15px; font-size:0.85rem;">No registered members yet.</div>';
+                return;
+            }
+
+            savedMembers.slice().reverse().forEach(m => {
+                const isSelected = selectedForPrintIds.includes(m.id);
+                const subInfo = m.role === 'Teacher' ? `${(m.subjects || []).length} Subj` : m.grade;
+                const item = document.createElement('div');
+                item.className = 'saved-item';
+                item.innerHTML = `
+                    <input type="checkbox" ${isSelected ? 'checked' : ''} onclick="toggleSelectPrint(event, '${m.id}')" style="cursor:pointer; transform: scale(1.2);">
+                    <img src="${m.photo || DEFAULT_AVATAR}" alt="" onerror="this.src='${DEFAULT_AVATAR}'" onclick='renderCardPreview(${JSON.stringify(m).replace(/'/g, "&apos;")})'>
+                    <div style="flex:1; overflow:hidden;" onclick='renderCardPreview(${JSON.stringify(m).replace(/'/g, "&apos;")})'>
+                        <div style="font-weight: 700; color: #fef3c7; text-overflow:ellipsis; white-space:nowrap; overflow:hidden;">${m.name}</div>
+                        <div style="font-size: 0.75rem; color: #86efac;">${m.id} • ${m.role} (${subInfo})</div>
+                    </div>
+                `;
+                listContainer.appendChild(item);
+            });
+            filterSaved();
+        }
+
+        function toggleSelectPrint(event, memberId) {
+            event.stopPropagation();
+            if (selectedForPrintIds.includes(memberId)) {
+                selectedForPrintIds = selectedForPrintIds.filter(id => id !== memberId);
+            } else {
+                if (selectedForPrintIds.length >= 4) {
+                    alert('⚠️ Maaari lamang pumili ng hanggang 4 na ID para sa isang pahina.');
+                    event.target.checked = false;
+                    return;
+                }
+                selectedForPrintIds.push(memberId);
+            }
+            prepareBatchPrintDOM();
+        }
+
+        function prepareBatchPrintDOM() {
+            const container = document.getElementById('batchPrintContainer');
+            container.innerHTML = '';
+
+            let listToPrint = savedMembers.filter(m => selectedForPrintIds.includes(m.id));
+            if (listToPrint.length === 0) {
+                const currentId = document.getElementById('cardId').innerText;
+                const found = savedMembers.find(m => m.id === currentId);
+                if (found) listToPrint = [found];
+                else if (savedMembers.length > 0) listToPrint = savedMembers.slice(-4);
+            }
+            if (listToPrint.length === 0) return;
+
+            const frontSheet = document.createElement('div');
+            frontSheet.className = 'print-sheet';
+
+            listToPrint.forEach(m => {
+                const isStudent = (m.role || 'Student') === 'Student';
+                const card = document.createElement('div');
+                card.className = 'print-card';
+                card.innerHTML = `
+                    <div class="tech-corner-tl"></div>
+                    <div class="tech-corner-br"></div>
+                    <div class="print-horizontal-bg"></div>
+                    <div class="id-top-header">
+                        <span class="school-brand-text">GATEWAYS INSTITUTE</span>
+                        <span class="active-badge">VERIFIED</span>
+                    </div>
+                    <div>
+                        <img src="${m.photo || DEFAULT_AVATAR}" class="preview-photo" crossorigin="anonymous">
+                        <div class="id-name-container">
+                            <h3>${m.name}</h3>
+                            <div class="role-badge">${m.role.toUpperCase()}</div>
+                        </div>
+                    </div>
+                    <div class="id-details">
+                        <p><span>ID No:</span> <strong>${m.id}</strong></p>
+                        <p><span>${isStudent ? 'Course/Sec:' : 'Department:'}</span> <strong>${m.grade}</strong></p>
+                        <p><span>${isStudent ? 'Guardian:' : 'Subjects:'}</span> <strong>${isStudent ? m.guardianContact : (m.subjects || []).length + ' Subject(s)'}</strong></p>
+                    </div>
+                    <div class="qrcode-print" id="print-qr-${m.id}"></div>
+                    <div class="footer-brand">CHRONOSYNC · GIST ANTIPOLO</div>
+                `;
+                frontSheet.appendChild(card);
+            });
+
+            container.appendChild(frontSheet);
+
+            listToPrint.forEach(m => {
+                new QRCode(document.getElementById(`print-qr-${m.id}`), { text: m.id, width: 105, height: 105 });
+            });
+
+            const backSheet = document.createElement('div');
+            backSheet.className = 'print-sheet';
+            const count = listToPrint.length;
+            const totalSlots = count <= 2 ? 2 : 4;
+            for (let i = 0; i < totalSlots; i++) {
+                const mirrorIdx = (i % 2 === 0) ? i + 1 : i - 1;
+                if (mirrorIdx < count) {
+                    const backCard = document.createElement('div');
+                    backCard.className = 'print-card-back';
+                    backCard.innerHTML = `<img src="logo.png" alt="GIST ID Back" class="back-landscape-img">`;
+                    backSheet.appendChild(backCard);
+                } else {
+                    const emptySlot = document.createElement('div');
+                    emptySlot.className = 'print-card-empty';
+                    backSheet.appendChild(emptySlot);
+                }
+            }
+            container.appendChild(backSheet);
+        }
+
+        const originalPrint = window.print;
+        window.print = function() {
+            prepareBatchPrintDOM();
+            originalPrint();
+        };
+
+        function filterSaved() {
+            const query = document.getElementById('searchInput').value.toLowerCase();
+            document.querySelectorAll('.saved-item').forEach(item => {
+                item.style.display = item.innerText.toLowerCase().includes(query) ? 'flex' : 'none';
+            });
+        }
+
+        setInterval(() => { loadMembersFromServer(); }, 10000);
+    </script>
+</body>
+</html>

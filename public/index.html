@@ -1,0 +1,1667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CHRONOSYNC x GIST - Attendance Scanner</title>
+    <link rel="icon" type="image/png" href="CHRONOSYNC_LOGO.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
+    <style>
+        :root {
+            --bg-canvas: #061811;
+            --bg-sidebar: #091f17;
+            --bg-surface: #0d281e;
+            --bg-surface-deep: #05120d;
+            --border-subtle: rgba(148, 184, 168, 0.2);
+            --border-gold: rgba(245, 158, 11, 0.45);
+            --text-primary: #f3f7f5;
+            --text-secondary: #a8bdb3;
+            --text-muted: #728c80;
+            --emerald: #10b981;
+            --emerald-deep: #059669;
+            --gold: #f59e0b;
+            --gold-soft: #fcd34d;
+            --danger: #ef4444;
+            --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            --font-mono: 'JetBrains Mono', monospace;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: var(--font-sans);
+            background:
+                radial-gradient(circle at 20% 10%, rgba(16, 185, 129, 0.14), transparent 40%),
+                radial-gradient(circle at 88% 90%, rgba(245, 158, 11, 0.12), transparent 42%),
+                var(--bg-canvas);
+            color: var(--text-primary);
+            min-height: 100vh;
+            display: grid;
+            grid-template-columns: 286px minmax(0, 1fr);
+            overflow-x: hidden;
+        }
+
+        @media (max-width: 960px) {
+            body {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        button, input, select {
+            font-family: inherit;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        /* PORTRAIT LEFT SIDEBAR */
+        .sidebar {
+            background: var(--bg-sidebar);
+            border-right: 1px solid var(--border-subtle);
+            padding: 20px 16px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 18px;
+            min-height: 100vh;
+        }
+
+        @media (max-width: 960px) {
+            .sidebar {
+                min-height: auto;
+                border-right: none;
+                border-bottom: 1px solid var(--border-subtle);
+            }
+        }
+
+        .sidebar-top {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .brand-card {
+            background: var(--bg-surface-deep);
+            border: 1px solid var(--border-gold);
+            border-radius: 14px;
+            padding: 14px 12px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .chrono-banner-logo {
+            width: 100%;
+            max-width: 220px;
+            height: 62px;
+            object-fit: contain;
+        }
+
+        .brand-divider {
+            width: 100%;
+            height: 1.5px;
+            background: linear-gradient(90deg, transparent, var(--gold), var(--emerald), transparent);
+        }
+
+        .school-identity-row {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            text-align: left;
+        }
+
+        .gist-seal {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            background: #ffffff;
+            border: 2px solid var(--gold);
+            padding: 2px;
+            object-fit: contain;
+            flex-shrink: 0;
+        }
+
+        .school-name-text {
+            font-size: 0.72rem;
+            font-weight: 800;
+            color: #ffffff;
+            line-height: 1.25;
+            text-transform: uppercase;
+        }
+
+        .campus-sub-text {
+            font-family: var(--font-mono);
+            font-size: 0.65rem;
+            font-weight: 700;
+            color: var(--gold-soft);
+            margin-top: 2px;
+            letter-spacing: 0.04em;
+        }
+
+        .clock-panel {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            padding: 11px 14px;
+            text-align: center;
+        }
+
+        .clock-time {
+            font-family: var(--font-mono);
+            font-size: 1.18rem;
+            font-weight: 700;
+            color: var(--gold-soft);
+        }
+
+        .clock-date {
+            font-size: 0.74rem;
+            color: var(--text-secondary);
+            margin-top: 2px;
+        }
+
+        .session-meta-card {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            padding: 13px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            font-size: 0.78rem;
+        }
+
+        .meta-row {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        .meta-row:last-child {
+            border-bottom: none;
+            padding-bottom: 0;
+        }
+
+        .meta-label {
+            font-family: var(--font-mono);
+            font-size: 0.64rem;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            letter-spacing: 0.05em;
+        }
+
+        .meta-value {
+            font-weight: 700;
+            color: var(--text-primary);
+            line-height: 1.3;
+        }
+
+        .meta-value.gold {
+            color: var(--gold-soft);
+        }
+
+        .meta-value.green {
+            color: #6ee7b7;
+        }
+
+        .sidebar-nav {
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+        }
+
+        .side-btn {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 11px 14px;
+            border-radius: 10px;
+            border: 1px solid var(--border-subtle);
+            background: var(--bg-surface);
+            color: var(--text-primary);
+            font-size: 0.82rem;
+            font-weight: 700;
+            cursor: pointer;
+            text-decoration: none;
+            transition: background 0.15s ease, border-color 0.15s ease;
+        }
+
+        .side-btn:hover {
+            background: #13382a;
+            border-color: var(--border-gold);
+        }
+
+        .side-btn-badge {
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: rgba(16, 185, 129, 0.16);
+            color: #6ee7b7;
+            border: 1px solid rgba(16, 185, 129, 0.35);
+        }
+
+        .sidebar-bottom {
+            padding-top: 12px;
+            border-top: 1px solid var(--border-subtle);
+        }
+
+        .btn-logout {
+            border-color: rgba(239, 68, 68, 0.45);
+            background: rgba(127, 29, 29, 0.28);
+            color: #fecaca;
+            justify-content: center;
+        }
+
+        .btn-logout:hover {
+            background: rgba(185, 28, 28, 0.55);
+            border-color: #f87171;
+            color: #ffffff;
+        }
+
+        /* MAIN WORKSPACE */
+        .workspace {
+            padding: 24px 28px;
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+            max-width: 1260px;
+            width: 100%;
+            margin: 0 auto;
+        }
+
+        .scanner-main-heading {
+            font-size: 2.15rem;
+            font-weight: 900;
+            letter-spacing: -0.03em;
+            line-height: 1.1;
+            font-style: italic;
+            background: linear-gradient(90deg, #ffffff 0%, var(--gold-soft) 55%, #6ee7b7 100%);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+        }
+
+        /* 2-Column Scanner Grid */
+        .scanner-grid {
+            display: grid;
+            grid-template-columns: 1.05fr 0.95fr;
+            gap: 20px;
+            align-items: stretch;
+        }
+
+        @media (max-width: 1080px) {
+            .scanner-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .panel-card {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 14px 32px rgba(0, 0, 0, 0.38);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 14px;
+        }
+
+        .panel-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid var(--border-subtle);
+        }
+
+        .panel-top h2 {
+            font-size: 0.96rem;
+            font-weight: 800;
+            color: #ffffff;
+        }
+
+        /* DARK GREEN SCANNER BOX */
+        .dark-scanner-box {
+            position: relative;
+            width: 100%;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 2px solid var(--border-gold);
+            background: var(--bg-surface-deep);
+            color: var(--text-primary);
+            min-height: 290px;
+        }
+
+        #reader {
+            width: 100% !important;
+            border: none !important;
+            background: var(--bg-surface-deep) !important;
+            color: var(--text-primary) !important;
+        }
+
+        #reader a {
+            color: var(--gold-soft) !important;
+        }
+
+        #reader button {
+            background: #ffffff !important;
+            color: #061811 !important;
+            border: 1px solid var(--border-gold) !important;
+            border-radius: 7px !important;
+            padding: 6px 12px !important;
+            font-weight: 700 !important;
+            cursor: pointer !important;
+        }
+
+        #reader video {
+            transform: scaleX(-1);
+        }
+
+        .scan-beam {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 3px;
+            background: linear-gradient(90deg, transparent, var(--gold), var(--emerald), var(--gold), transparent);
+            box-shadow: 0 0 12px var(--emerald);
+            animation: beamMove 2.6s infinite ease-in-out;
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        @keyframes beamMove {
+            0% { top: 4%; }
+            50% { top: 94%; }
+            100% { top: 4%; }
+        }
+
+        .hold-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(5, 18, 13, 0.88);
+            color: #f3f7f5;
+            backdrop-filter: blur(4px);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 20px;
+            z-index: 8;
+        }
+
+        .hold-overlay.active {
+            display: flex;
+        }
+
+        .hold-overlay strong {
+            font-size: 1.02rem;
+            color: var(--gold-soft);
+        }
+
+        .hold-overlay span {
+            font-family: var(--font-mono);
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+            margin-top: 6px;
+        }
+
+        .manual-input-row {
+            display: flex;
+            gap: 8px;
+        }
+
+        .manual-input-row input {
+            flex: 1;
+            padding: 10px 13px;
+            border-radius: 9px;
+            border: 1px solid var(--border-subtle);
+            background: var(--bg-surface-deep);
+            color: #ffffff;
+            font-size: 0.86rem;
+            outline: none;
+        }
+
+        .manual-input-row input:focus {
+            border-color: var(--emerald);
+        }
+
+        .btn-scan-manual {
+            padding: 10px 16px;
+            border-radius: 9px;
+            border: 1px solid rgba(250, 204, 21, 0.35);
+            background: linear-gradient(135deg, var(--emerald-deep), var(--emerald));
+            color: #ffffff;
+            font-size: 0.82rem;
+            font-weight: 800;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        /* Subject Picker */
+        .subject-picker-box {
+            background: var(--bg-surface-deep);
+            border: 1px solid var(--border-gold);
+            border-radius: 12px;
+            padding: 13px 14px;
+        }
+
+        .subject-picker-box label {
+            display: block;
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            font-weight: 700;
+            color: var(--gold-soft);
+            margin-bottom: 6px;
+            text-transform: uppercase;
+        }
+
+        .subject-picker-box select {
+            width: 100%;
+            padding: 9px 11px;
+            border-radius: 8px;
+            border: 1px solid var(--border-subtle);
+            background: var(--bg-surface);
+            color: #ffffff;
+            font-size: 0.86rem;
+            font-weight: 700;
+            outline: none;
+        }
+
+        /* WHITE SCANNED MEMBER INFO CARD */
+        .white-member-card {
+            flex: 1;
+            background: #ffffff;
+            color: #0f172a;
+            border: 2px solid var(--border-gold);
+            border-radius: 14px;
+            padding: 22px 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            gap: 12px;
+            min-height: 280px;
+        }
+
+        .scanned-avatar {
+            width: 104px;
+            height: 104px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 3px solid var(--gold);
+            background: #e2e8f0;
+        }
+
+        .scanned-name {
+            font-size: 1.24rem;
+            font-weight: 800;
+            color: #061811;
+        }
+
+        .scanned-meta {
+            font-family: var(--font-mono);
+            font-size: 0.78rem;
+            color: #475569;
+            line-height: 1.5;
+        }
+
+        .result-pill {
+            font-family: var(--font-mono);
+            font-size: 0.8rem;
+            font-weight: 800;
+            padding: 6px 16px;
+            border-radius: 999px;
+            letter-spacing: 0.04em;
+        }
+
+        .result-pill.present {
+            background: #d1fae5;
+            color: #065f46;
+            border: 1px solid #10b981;
+        }
+
+        .result-pill.late {
+            background: #fef3c7;
+            color: #92400e;
+            border: 1px solid #f59e0b;
+        }
+
+        .result-pill.teacher {
+            background: #dbeafe;
+            color: #1e40af;
+            border: 1px solid #3b82f6;
+        }
+
+        .next-timer-wrap {
+            width: 100%;
+            max-width: 280px;
+            margin-top: 4px;
+        }
+
+        .next-timer-track {
+            width: 100%;
+            height: 6px;
+            border-radius: 999px;
+            background: #e2e8f0;
+            overflow: hidden;
+        }
+
+        .next-timer-fill {
+            height: 100%;
+            width: 100%;
+            background: linear-gradient(90deg, var(--emerald), var(--gold));
+            transition: width 0.1s linear;
+        }
+
+        .next-timer-label {
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            color: #334155;
+            margin-top: 5px;
+        }
+
+        /* MODALS */
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(3, 12, 8, 0.86);
+            backdrop-filter: blur(8px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 18px;
+            z-index: 999;
+        }
+
+        .modal-backdrop.active {
+            display: flex;
+        }
+
+        .modal-box {
+            width: 100%;
+            max-width: 440px;
+            background: var(--bg-surface);
+            border: 1.5px solid var(--gold);
+            border-radius: 16px;
+            padding: 18px;
+            text-align: center;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+        }
+
+        .modal-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 10px;
+        }
+
+        .modal-head h3 {
+            font-size: 0.96rem;
+            color: var(--gold-soft);
+        }
+
+        .btn-modal-close {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid var(--border-subtle);
+            color: #ffffff;
+            border-radius: 7px;
+            padding: 4px 10px;
+            cursor: pointer;
+            font-weight: 700;
+        }
+
+        .cam-box {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 4 / 3;
+            border-radius: 12px;
+            overflow: hidden;
+            background: #020806;
+            border: 2px solid var(--emerald);
+            margin-bottom: 10px;
+        }
+
+        .cam-box video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+
+        .face-oval {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 150px;
+            height: 190px;
+            transform: translate(-50%, -50%);
+            border: 3px dashed var(--gold);
+            border-radius: 50%;
+            box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.4);
+            pointer-events: none;
+        }
+
+        .face-oval.ok {
+            border-style: solid;
+            border-color: #22c55e;
+        }
+
+        .face-oval.fail {
+            border-style: solid;
+            border-color: #ef4444;
+        }
+
+        .verdict-box {
+            display: none;
+            padding: 9px;
+            border-radius: 8px;
+            font-weight: 800;
+            font-size: 0.85rem;
+            margin-bottom: 10px;
+        }
+
+        .verdict-box.ok {
+            display: block;
+            background: rgba(16, 185, 129, 0.22);
+            border: 1px solid #10b981;
+            color: #6ee7b7;
+        }
+
+        .verdict-box.fail {
+            display: block;
+            background: rgba(239, 68, 68, 0.22);
+            border: 1px solid #ef4444;
+            color: #fca5a5;
+        }
+
+        .log-modal-box {
+            width: 100%;
+            max-width: 880px;
+            max-height: 86vh;
+            overflow-y: auto;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-gold);
+            border-radius: 16px;
+            padding: 20px 22px;
+            text-align: left;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8);
+        }
+
+        .log-columns {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 12px;
+            margin-top: 14px;
+        }
+
+        @media (max-width: 780px) {
+            .log-columns {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .log-col {
+            background: var(--bg-surface-deep);
+            border: 1px solid var(--border-subtle);
+            border-radius: 10px;
+            padding: 12px;
+        }
+
+        .log-col h4 {
+            font-size: 0.82rem;
+            margin-bottom: 8px;
+        }
+
+        .log-col ul {
+            padding-left: 16px;
+            font-size: 0.78rem;
+            line-height: 1.55;
+            color: var(--text-secondary);
+        }
+    </style>
+</head>
+<body>
+    <!-- PORTRAIT LEFT SIDEBAR -->
+    <aside class="sidebar">
+        <div class="sidebar-top">
+            <div class="brand-card">
+                <img
+                    src="CHRONOSYNC_LOGO.png"
+                    alt="ChronoSync"
+                    class="chrono-banner-logo"
+                    onerror="this.style.display='none';"
+                >
+                <div class="brand-divider"></div>
+                <div class="school-identity-row">
+                    <img
+                        src="logo.png"
+                        alt="GIST Logo"
+                        class="gist-seal"
+                        onerror="this.style.display='none';"
+                    >
+                    <div>
+                        <div class="school-name-text">Gateways Institute of Science and Technology</div>
+                        <div class="campus-sub-text">ANTIPOLO CAMPUS</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="clock-panel">
+                <div class="clock-time" id="liveTime">--:--:--</div>
+                <div class="clock-date" id="liveDate">Loading date...</div>
+            </div>
+
+            <div class="session-meta-card">
+                <div class="meta-row">
+                    <span class="meta-label">Assigned Teacher</span>
+                    <span class="meta-value" id="sideTeacherValue">Awaiting Teacher Scan</span>
+                </div>
+                <div class="meta-row">
+                    <span class="meta-label">Active Subject &amp; Class</span>
+                    <span class="meta-value" id="sideSubjectValue">Locked until Teacher Scans</span>
+                </div>
+                <div class="meta-row">
+                    <span class="meta-label">Grace Period (Auto-Late / Absent)</span>
+                    <span class="meta-value gold" id="sideGraceValue">15:00 (Starts on Subject)</span>
+                </div>
+            </div>
+
+            <nav class="sidebar-nav" aria-label="Scanner Controls">
+                <button type="button" class="side-btn" onclick="openAttendanceLogModal()">
+                    <span>📋 Session Attendance</span>
+                    <span class="side-btn-badge" id="sideLogCountBadge">0</span>
+                </button>
+
+                <button type="button" class="side-btn" onclick="exportAttendanceExcel()">
+                    <span>📊 Export Excel</span>
+                    <span style="font-size:0.72rem; color:var(--gold-soft);">.XLSX</span>
+                </button>
+            </nav>
+        </div>
+
+        <div class="sidebar-bottom">
+            <a href="/homepage.html" class="side-btn btn-logout">
+                <span>↪ Log Out</span>
+            </a>
+        </div>
+    </aside>
+
+    <!-- MAIN SCANNER WORKSPACE -->
+    <main class="workspace">
+        <h1 class="scanner-main-heading">Attendance Scanner</h1>
+
+        <div class="scanner-grid">
+            <!-- Left: Dark Green QR / ID Scanner Box -->
+            <section class="panel-card">
+                <div class="panel-top">
+                    <h2>📷 QR &amp; ID Scanner</h2>
+                </div>
+
+                <div class="dark-scanner-box">
+                    <div class="scan-beam"></div>
+                    <div id="reader"></div>
+
+                    <div class="hold-overlay" id="holdOverlay">
+                        <strong id="holdTitle">Attendance Recorded</strong>
+                        <span id="holdCountdownText">Next student can scan in 5.0s...</span>
+                    </div>
+                </div>
+
+                <div class="manual-input-row">
+                    <input
+                        type="text"
+                        id="manualIdInput"
+                        placeholder="Enter School ID (e.g., T-001 or GIST-2026-001)"
+                        onkeydown="if (event.key === 'Enter') scanById(this.value)"
+                    >
+                    <button type="button" class="btn-scan-manual" onclick="scanById(document.getElementById('manualIdInput').value)">
+                        Scan ID
+                    </button>
+                </div>
+            </section>
+
+            <!-- Right: White Scanned Member Info Card & Subject Selector -->
+            <section class="panel-card">
+                <div class="panel-top">
+                    <h2>🪪 Scanned Member Info</h2>
+                </div>
+
+                <div class="subject-picker-box hidden" id="teacherSubjectPanel">
+                    <label for="subjectSelect">Select Active Subject / Class Schedule</label>
+                    <select id="subjectSelect" onchange="onSubjectChosen()"></select>
+                </div>
+
+                <div class="white-member-card" id="scannedDisplayCard">
+                    <img
+                        id="dispAvatar"
+                        src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150' viewBox='0 0 150 150'%3E%3Crect width='150' height='150' fill='%23e2e8f0'/%3E%3Ccircle cx='75' cy='58' r='26' fill='%23059669' opacity='0.65'/%3E%3Cpath d='M28 134c4-24 24-38 47-38s43 14 47 38' fill='%23059669' opacity='0.65'/%3E%3C/svg%3E"
+                        alt="Scanned Profile"
+                        class="scanned-avatar"
+                    >
+                    <div>
+                        <div class="scanned-name" id="dispName">Awaiting Teacher Scan</div>
+                        <div class="scanned-meta" id="dispMeta">
+                            Scan a Teacher QR code or School ID to start the class session.
+                        </div>
+                    </div>
+                    <div class="result-pill teacher" id="dispStatusPill">TEACHER SCAN FIRST</div>
+
+                    <div class="next-timer-wrap hidden" id="nextTimerWrap">
+                        <div class="next-timer-track">
+                            <div class="next-timer-fill" id="nextTimerFill"></div>
+                        </div>
+                        <div class="next-timer-label" id="nextTimerLabel">Next scan unlocks in 5.0s</div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- LIVE FACE VERIFICATION MODAL -->
+    <div id="faceModal" class="modal-backdrop" role="dialog" aria-modal="true">
+        <div class="modal-box">
+            <div class="modal-head">
+                <h3>🔒 Live Face Verification</h3>
+                <button type="button" class="btn-modal-close" onclick="closeFaceModal()">✕</button>
+            </div>
+            <div id="modalVerdict" class="verdict-box"></div>
+            <div class="cam-box">
+                <video id="faceVideo" autoplay muted playsinline></video>
+                <div id="faceOval" class="face-oval"></div>
+            </div>
+            <div id="modalInfo" style="font-size:0.84rem; font-weight:700; color:#f3f7f5;">Look straight at the camera...</div>
+            <div id="modalTimer" style="margin-top:5px; font-family:var(--font-mono); font-size:0.72rem; color:var(--gold-soft);">
+                Timeout: 7.0s
+            </div>
+        </div>
+    </div>
+
+    <!-- SESSION ATTENDANCE MODAL -->
+    <div id="attendanceLogModal" class="modal-backdrop" role="dialog" aria-modal="true">
+        <div class="log-modal-box">
+            <div class="modal-head">
+                <h3>📋 Session Attendance Summary</h3>
+                <button type="button" class="btn-modal-close" onclick="closeAttendanceLogModal()">✕ Close</button>
+            </div>
+            <div id="summaryMeta" style="font-size:0.8rem; color:var(--text-secondary);">
+                No active teacher session yet.
+            </div>
+
+            <div class="log-columns">
+                <div class="log-col">
+                    <h4 style="color:#34d399;">✓ PRESENT (<span id="cntPresent">0</span>)</h4>
+                    <ul id="ulPresent"><li style="list-style:none;">None yet</li></ul>
+                </div>
+                <div class="log-col">
+                    <h4 style="color:#fbbf24;">⏰ LATE (<span id="cntLate">0</span>)</h4>
+                    <ul id="ulLate"><li style="list-style:none;">None yet</li></ul>
+                </div>
+                <div class="log-col">
+                    <h4 style="color:#f87171;">✕ ABSENT / UNSCANNED (<span id="cntAbsent">0</span>)</h4>
+                    <ul id="ulAbsent"><li style="list-style:none;">Auto-marked after 15m grace</li></ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const DEFAULT_AVATAR = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150' viewBox='0 0 150 150'%3E%3Crect width='150' height='150' fill='%23e2e8f0'/%3E%3Ccircle cx='75' cy='58' r='26' fill='%23059669' opacity='0.65'/%3E%3Cpath d='M28 134c4-24 24-38 47-38s43 14 47 38' fill='%23059669' opacity='0.65'/%3E%3C/svg%3E";
+        const GRACE_PERIOD_MS = 15 * 60 * 1000;
+        const DISPLAY_HOLD_MS = 5000;
+        const FACE_MATCH_THRESHOLD = 0.52;
+        const FACE_TIMEOUT_MS = 7000;
+        const MODEL_URLS = [
+            './models/',
+            'https://cdn.jsdelivr.net/gh/vladmandic/face-api/model/',
+            'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/'
+        ];
+
+        const DEFAULT_SUBJECTS = [
+            { subject: 'COIM', section: 'ITS', room: 'TBA' },
+            { subject: 'BOMM', section: 'ITS', room: 'TBA' },
+            { subject: 'PHP', section: 'ITS', room: 'TBA' },
+            { subject: 'SAD', section: 'ITS', room: 'TBA' },
+            { subject: 'DCL', section: 'ITS', room: 'TBA' },
+            { subject: 'PRS', section: 'ITS', room: 'TBA' },
+            { subject: 'PHIL LIT.', section: 'ITS', room: 'TBA' }
+        ];
+
+        let allMembers = [];
+        let modelsReady = false;
+        let lockedTeacher = null;
+        let activeSubjectObj = null;
+        let graceStartTime = null;
+        let autoAbsentApplied = false;
+        let coveredStudents = [];
+
+        let isHoldingNextScan = false;
+        let holdIntervalId = null;
+        let pendingCandidate = null;
+
+        let html5Qr = null;
+        let qrStarted = false;
+        let lastCode = '';
+        let lastCodeAt = 0;
+
+        let faceStream = null;
+        let faceScanTimer = null;
+        let faceCountdownTimer = null;
+        let faceBusy = false;
+
+        let sessionRecords = {
+            present: [],
+            late: [],
+            absent: []
+        };
+
+        function openAttendanceLogModal() {
+            renderSummaryLists();
+            document.getElementById('attendanceLogModal').classList.add('active');
+        }
+
+        function closeAttendanceLogModal() {
+            document.getElementById('attendanceLogModal').classList.remove('active');
+        }
+
+        function updateClockAndGrace() {
+            const now = new Date();
+            document.getElementById('liveTime').textContent = now.toLocaleTimeString('en-PH', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit'
+            });
+            document.getElementById('liveDate').textContent = now.toLocaleDateString('en-PH', {
+                weekday: 'short',
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric'
+            });
+
+            const graceEl = document.getElementById('sideGraceValue');
+            if (!graceStartTime || !activeSubjectObj) {
+                graceEl.textContent = '15:00 (Starts on Subject)';
+                return;
+            }
+
+            const elapsed = Date.now() - graceStartTime;
+            const remainingMs = Math.max(0, GRACE_PERIOD_MS - elapsed);
+
+            if (remainingMs <= 0 && !autoAbsentApplied) {
+                applyAutomaticGraceExpiry();
+            }
+
+            const mins = Math.floor(remainingMs / 60000);
+            const secs = Math.floor((remainingMs % 60000) / 1000);
+            graceEl.textContent = remainingMs > 0
+                ? `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} remaining`
+                : 'EXPIRED · Auto-Late & Absent Active';
+        }
+
+        async function loadMembers() {
+            try {
+                const res = await fetch('/api/members');
+                const data = await res.json();
+                if (data.success && Array.isArray(data.members)) {
+                    allMembers = data.members.map(m => ({
+                        id: String(m.MemberID || m.member_id || m.id || '').trim().toUpperCase(),
+                        name: m.FullName || m.full_name || m.name || 'Unknown',
+                        role: m.Role || m.role || 'Student',
+                        dept: m.DepartmentOrCourse || m.department_or_course || m.grade || '',
+                        guardian: m.GuardianContact || m.guardian_contact || 'N/A',
+                        photo: m.Photo || m.photo || DEFAULT_AVATAR,
+                        subjects: Array.isArray(m.Subjects) ? m.Subjects : (Array.isArray(m.subjects) ? m.subjects : []),
+                        faceDescriptor: Array.isArray(m.FaceDescriptor) && m.FaceDescriptor.length === 128
+                            ? new Float32Array(m.FaceDescriptor)
+                            : null
+                    }));
+                }
+            } catch (err) {
+                console.warn('Could not load members:', err);
+            }
+        }
+
+        async function waitFaceApi(timeoutMs = 5000) {
+            const start = Date.now();
+            while (typeof faceapi === 'undefined' && Date.now() - start < timeoutMs) {
+                await new Promise(r => setTimeout(r, 150));
+            }
+            return typeof faceapi !== 'undefined';
+        }
+
+        async function initCpuBackend() {
+            if (!faceapi || !faceapi.tf) return false;
+            try {
+                await faceapi.tf.ready();
+                const backend = faceapi.tf.getBackend();
+                if (!backend || backend === 'webgl') {
+                    await faceapi.tf.setBackend('cpu');
+                    await faceapi.tf.ready();
+                }
+                return true;
+            } catch (_) {
+                try {
+                    await faceapi.tf.setBackend('cpu');
+                    await faceapi.tf.ready();
+                    return true;
+                } catch (__) {
+                    return false;
+                }
+            }
+        }
+
+        async function loadFaceModels() {
+            const apiOk = await waitFaceApi(5000);
+            if (!apiOk) return false;
+            const cpuOk = await initCpuBackend();
+            if (!cpuOk) return false;
+
+            for (const url of MODEL_URLS) {
+                try {
+                    await Promise.all([
+                        faceapi.nets.tinyFaceDetector.loadFromUri(url),
+                        faceapi.nets.faceLandmark68Net.loadFromUri(url),
+                        faceapi.nets.faceRecognitionNet.loadFromUri(url)
+                    ]);
+                    modelsReady = true;
+                    return true;
+                } catch (_) {}
+            }
+            return false;
+        }
+
+        function isTeacherRecord(member) {
+            const roleLower = String(member.role || '').toLowerCase();
+            return roleLower.includes('teacher') || roleLower.includes('faculty') || member.id.startsWith('T-');
+        }
+
+        function normalizeToken(str) {
+            return String(str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        }
+
+        function isStudentMatchingSchedule(student, teacher, subjectObj) {
+            if (isTeacherRecord(student)) return false;
+
+            const sDeptRaw = String(student.dept || '').trim();
+            const sNorm = normalizeToken(sDeptRaw);
+            const secNorm = normalizeToken(subjectObj ? subjectObj.section : '');
+
+            if (secNorm && secNorm !== 'its' && secNorm !== 'all') {
+                if (sNorm.includes(secNorm)) return true;
+
+                const m = String(subjectObj.section || '').toUpperCase().match(/^([A-Z]+)[-\s]*(\d+)?([A-Z0-9]+)?$/);
+                if (m) {
+                    const prog = (m[1] || '').toLowerCase();
+                    const yr = (m[2] || '').toLowerCase();
+                    const sec = (m[3] || '').toLowerCase();
+                    const hasProg = !prog || sNorm.includes(prog);
+                    const hasYr = !yr || sNorm.includes(yr);
+                    const hasSec = !sec || sNorm.endsWith(sec) || sDeptRaw.toLowerCase().includes(`sec ${sec}`) || sDeptRaw.toLowerCase().includes(`-${sec}`);
+                    if (hasProg && hasYr && hasSec) return true;
+                }
+                return false;
+            }
+
+            const deptMatch = String(teacher.dept || '').match(/\b(its|hrs|ict|shs|stem|abm|humss|tvl)\b/i);
+            if (deptMatch) {
+                return sNorm.includes(deptMatch[1].toLowerCase());
+            }
+
+            return Boolean(student.id);
+        }
+
+        function populateTeacherSubjects(teacher) {
+            const select = document.getElementById('subjectSelect');
+            select.innerHTML = `<option value="">-- Choose Subject & Schedule --</option>`;
+
+            const items = [];
+            if (Array.isArray(teacher.subjects) && teacher.subjects.length > 0) {
+                teacher.subjects.forEach((s, idx) => {
+                    if (typeof s === 'string') {
+                        items.push({ idx, label: s, subject: s, section: teacher.dept || '', room: 'TBA' });
+                    } else {
+                        const subj = s.subject || 'Subject';
+                        const sec = s.section || 'Class';
+                        const rm = s.room || 'TBA';
+                        items.push({
+                            idx,
+                            label: `${subj} · ${sec} (${rm})`,
+                            subject: subj,
+                            section: sec,
+                            room: rm
+                        });
+                    }
+                });
+            } else {
+                DEFAULT_SUBJECTS.forEach((s, idx) => {
+                    items.push({
+                        idx,
+                        label: `${s.subject} · ${s.section}`,
+                        subject: s.subject,
+                        section: s.section,
+                        room: s.room
+                    });
+                });
+            }
+
+            select._subjectItems = items;
+            items.forEach((item, idx) => {
+                const opt = document.createElement('option');
+                opt.value = String(idx);
+                opt.textContent = item.label;
+                select.appendChild(opt);
+            });
+
+            document.getElementById('teacherSubjectPanel').classList.remove('hidden');
+
+            if (items.length === 1) {
+                select.value = '0';
+                onSubjectChosen();
+            }
+        }
+
+        function onSubjectChosen() {
+            const select = document.getElementById('subjectSelect');
+            const idx = Number(select.value);
+            const items = select._subjectItems || [];
+            if (Number.isNaN(idx) || !items[idx] || !lockedTeacher) return;
+
+            activeSubjectObj = items[idx];
+            graceStartTime = Date.now();
+            autoAbsentApplied = false;
+
+            document.getElementById('sideSubjectValue').textContent = activeSubjectObj.label;
+            document.getElementById('sideSubjectValue').className = 'meta-value green';
+            document.getElementById('summaryMeta').textContent =
+                `Teacher: ${lockedTeacher.name} | Schedule: ${activeSubjectObj.label}`;
+
+            coveredStudents = allMembers.filter(m => isStudentMatchingSchedule(m, lockedTeacher, activeSubjectObj));
+        }
+
+        function start5SecondHold(onComplete) {
+            isHoldingNextScan = true;
+            const holdOverlay = document.getElementById('holdOverlay');
+            const holdText = document.getElementById('holdCountdownText');
+            const timerWrap = document.getElementById('nextTimerWrap');
+            const timerFill = document.getElementById('nextTimerFill');
+            const timerLabel = document.getElementById('nextTimerLabel');
+
+            holdOverlay.classList.add('active');
+            timerWrap.classList.remove('hidden');
+            timerFill.style.width = '100%';
+
+            const startTs = Date.now();
+            if (holdIntervalId) clearInterval(holdIntervalId);
+
+            holdIntervalId = setInterval(() => {
+                const elapsed = Date.now() - startTs;
+                const remaining = Math.max(0, (DISPLAY_HOLD_MS - elapsed) / 1000);
+                const pct = Math.max(0, 100 - (elapsed / DISPLAY_HOLD_MS) * 100);
+
+                holdText.textContent = `Next person can scan in ${remaining.toFixed(1)}s...`;
+                timerFill.style.width = `${pct}%`;
+                timerLabel.textContent = `Next scan unlocks in ${remaining.toFixed(1)}s`;
+
+                if (elapsed >= DISPLAY_HOLD_MS) {
+                    clearInterval(holdIntervalId);
+                    holdIntervalId = null;
+                    isHoldingNextScan = false;
+                    holdOverlay.classList.remove('active');
+                    timerWrap.classList.add('hidden');
+                    if (typeof onComplete === 'function') onComplete();
+                }
+            }, 100);
+        }
+
+        function resetDisplayCardForNextStudent() {
+            if (!lockedTeacher) {
+                document.getElementById('dispAvatar').src = DEFAULT_AVATAR;
+                document.getElementById('dispName').textContent = 'Awaiting Teacher Scan';
+                document.getElementById('dispMeta').textContent = 'Scan a Teacher QR code or School ID to start the class session.';
+                document.getElementById('dispStatusPill').className = 'result-pill teacher';
+                document.getElementById('dispStatusPill').textContent = 'TEACHER SCAN FIRST';
+                return;
+            }
+
+            document.getElementById('dispAvatar').src = DEFAULT_AVATAR;
+            document.getElementById('dispName').textContent = 'Ready for Next Student';
+            document.getElementById('dispMeta').textContent = activeSubjectObj
+                ? `Schedule: ${activeSubjectObj.label} · Scan Student QR or ID`
+                : 'Select subject schedule above to begin student scanning.';
+            document.getElementById('dispStatusPill').className = 'result-pill present';
+            document.getElementById('dispStatusPill').textContent = 'SCANNER READY';
+        }
+
+        async function scanById(rawId) {
+            if (isHoldingNextScan) return;
+
+            const code = String(rawId || '').trim().toUpperCase();
+            if (!code) return;
+
+            const now = Date.now();
+            if (code === lastCode && now - lastCodeAt < 2200) return;
+            lastCode = code;
+            lastCodeAt = now;
+
+            document.getElementById('manualIdInput').value = '';
+
+            if (allMembers.length === 0) {
+                await loadMembers();
+            }
+
+            let member = allMembers.find(m => m.id === code);
+            if (!member) {
+                try {
+                    const res = await fetch('/api/scan', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ id: code })
+                    });
+                    const data = await res.json();
+                    if (data.success && data.name && data.name !== 'Unknown User') {
+                        member = {
+                            id: data.id || code,
+                            name: data.name,
+                            role: data.role || (code.startsWith('T-') ? 'Teacher' : 'Student'),
+                            dept: data.grade || '',
+                            guardian: data.guardian || 'N/A',
+                            photo: data.photo || DEFAULT_AVATAR,
+                            subjects: [],
+                            faceDescriptor: null
+                        };
+                    }
+                } catch (_) {}
+            }
+
+            if (!member) {
+                document.getElementById('dispAvatar').src = DEFAULT_AVATAR;
+                document.getElementById('dispName').textContent = 'ID Not Found';
+                document.getElementById('dispMeta').textContent = `School ID "${code}" is not in registered records.`;
+                document.getElementById('dispStatusPill').className = 'result-pill late';
+                document.getElementById('dispStatusPill').textContent = 'UNREGISTERED ID';
+                return;
+            }
+
+            const isTeacher = isTeacherRecord(member);
+
+            if (!lockedTeacher && !isTeacher) {
+                document.getElementById('dispAvatar').src = member.photo || DEFAULT_AVATAR;
+                document.getElementById('dispName').textContent = member.name;
+                document.getElementById('dispMeta').textContent = `${member.id} · ${member.dept || 'Student'}`;
+                document.getElementById('dispStatusPill').className = 'result-pill late';
+                document.getElementById('dispStatusPill').textContent = 'TEACHER MUST SCAN FIRST';
+                return;
+            }
+
+            if (lockedTeacher && isTeacher && member.id !== lockedTeacher.id) {
+                document.getElementById('dispAvatar').src = member.photo || DEFAULT_AVATAR;
+                document.getElementById('dispName').textContent = member.name;
+                document.getElementById('dispMeta').textContent = `Active Teacher: ${lockedTeacher.name}`;
+                document.getElementById('dispStatusPill').className = 'result-pill late';
+                document.getElementById('dispStatusPill').textContent = 'SESSION LOCKED TO TEACHER';
+                return;
+            }
+
+            if (lockedTeacher && !isTeacher && !activeSubjectObj) {
+                document.getElementById('dispAvatar').src = member.photo || DEFAULT_AVATAR;
+                document.getElementById('dispName').textContent = member.name;
+                document.getElementById('dispMeta').textContent = 'Select subject schedule above first.';
+                document.getElementById('dispStatusPill').className = 'result-pill late';
+                document.getElementById('dispStatusPill').textContent = 'SELECT SUBJECT FIRST';
+                return;
+            }
+
+            if (lockedTeacher && !isTeacher && activeSubjectObj) {
+                const matchesSchedule = isStudentMatchingSchedule(member, lockedTeacher, activeSubjectObj);
+                if (!matchesSchedule) {
+                    document.getElementById('dispAvatar').src = member.photo || DEFAULT_AVATAR;
+                    document.getElementById('dispName').textContent = member.name;
+                    document.getElementById('dispMeta').textContent = `${member.id} · ${member.dept || 'No Section'} · ${activeSubjectObj.label}`;
+                    document.getElementById('dispStatusPill').className = 'result-pill late';
+                    document.getElementById('dispStatusPill').textContent = 'NOT IN TEACHER SCHEDULE';
+                    return;
+                }
+            }
+
+            pendingCandidate = { member, isTeacher, similarity: null };
+            document.getElementById('dispAvatar').src = member.photo || DEFAULT_AVATAR;
+            document.getElementById('dispName').textContent = member.name;
+            document.getElementById('dispMeta').textContent = `${member.id} · ${member.dept || (isTeacher ? 'Faculty' : 'Student')}`;
+            document.getElementById('dispStatusPill').className = 'result-pill teacher';
+            document.getElementById('dispStatusPill').textContent = 'VERIFYING FACE...';
+
+            await startLiveFaceVerification();
+        }
+
+        async function getReferenceDescriptor(member) {
+            if (member.faceDescriptor && member.faceDescriptor.length === 128) {
+                return member.faceDescriptor;
+            }
+            if (!member.photo || member.photo.startsWith('data:image/svg+xml')) {
+                return null;
+            }
+            const img = await faceapi.fetchImage(member.photo);
+            const det = await faceapi
+                .detectSingleFace(img, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.35 }))
+                .withFaceLandmarks()
+                .withFaceDescriptor();
+            if (det) {
+                member.faceDescriptor = det.descriptor;
+                return det.descriptor;
+            }
+            return null;
+        }
+
+        function clearFaceTimers() {
+            if (faceScanTimer) {
+                clearInterval(faceScanTimer);
+                faceScanTimer = null;
+            }
+            if (faceCountdownTimer) {
+                clearInterval(faceCountdownTimer);
+                faceCountdownTimer = null;
+            }
+            faceBusy = false;
+        }
+
+        function stopFaceStream() {
+            if (faceStream) {
+                faceStream.getTracks().forEach(t => t.stop());
+                faceStream = null;
+            }
+            const v = document.getElementById('faceVideo');
+            if (v) v.srcObject = null;
+        }
+
+        function closeFaceModal() {
+            clearFaceTimers();
+            stopFaceStream();
+            document.getElementById('faceModal').classList.remove('active');
+        }
+
+        async function startLiveFaceVerification() {
+            if (!pendingCandidate) return;
+
+            if (!modelsReady) {
+                const ok = await loadFaceModels();
+                if (!ok) {
+                    await finalizeVerifiedScan(null);
+                    return;
+                }
+            }
+
+            let refDesc = null;
+            try {
+                refDesc = await getReferenceDescriptor(pendingCandidate.member);
+            } catch (_) {}
+
+            if (!refDesc) {
+                await finalizeVerifiedScan(null);
+                return;
+            }
+
+            const modal = document.getElementById('faceModal');
+            const verdict = document.getElementById('modalVerdict');
+            const oval = document.getElementById('faceOval');
+            const info = document.getElementById('modalInfo');
+            const timerEl = document.getElementById('modalTimer');
+            const video = document.getElementById('faceVideo');
+
+            verdict.className = 'verdict-box';
+            verdict.textContent = '';
+            oval.className = 'face-oval';
+            info.textContent = `Verifying ${pendingCandidate.member.name}...`;
+            modal.classList.add('active');
+
+            try {
+                stopFaceStream();
+                faceStream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+                    audio: false
+                });
+                video.srcObject = faceStream;
+                await video.play();
+            } catch (_) {
+                closeFaceModal();
+                pendingCandidate = null;
+                resetDisplayCardForNextStudent();
+                return;
+            }
+
+            const startTs = Date.now();
+            faceCountdownTimer = setInterval(() => {
+                const left = Math.max(0, (FACE_TIMEOUT_MS - (Date.now() - startTs)) / 1000);
+                timerEl.textContent = `Timeout: ${left.toFixed(1)}s`;
+            }, 100);
+
+            faceScanTimer = setInterval(async () => {
+                if (faceBusy || !pendingCandidate) return;
+                const elapsed = Date.now() - startTs;
+
+                if (elapsed >= FACE_TIMEOUT_MS) {
+                    clearFaceTimers();
+                    oval.className = 'face-oval fail';
+                    verdict.className = 'verdict-box fail';
+                    verdict.textContent = '✕ FACE MISMATCH — TRY AGAIN';
+                    info.textContent = 'Face did not match enrolled photo.';
+                    setTimeout(() => {
+                        closeFaceModal();
+                        pendingCandidate = null;
+                        resetDisplayCardForNextStudent();
+                    }, 1200);
+                    return;
+                }
+
+                faceBusy = true;
+                try {
+                    if (video.readyState < 2) {
+                        faceBusy = false;
+                        return;
+                    }
+                    const det = await faceapi
+                        .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }))
+                        .withFaceLandmarks()
+                        .withFaceDescriptor();
+
+                    if (!det) {
+                        info.textContent = 'Center face inside oval guide...';
+                        faceBusy = false;
+                        return;
+                    }
+
+                    const dist = faceapi.euclideanDistance(refDesc, det.descriptor);
+                    if (dist <= FACE_MATCH_THRESHOLD) {
+                        clearFaceTimers();
+                        const pct = Math.round((1 - dist) * 100);
+                        oval.className = 'face-oval ok';
+                        verdict.className = 'verdict-box ok';
+                        verdict.textContent = `✓ VERIFIED (${pct}% MATCH)`;
+                        info.textContent = 'Identity confirmed!';
+                        setTimeout(async () => {
+                            closeFaceModal();
+                            await finalizeVerifiedScan(pct);
+                        }, 700);
+                        return;
+                    }
+                } catch (_) {}
+                faceBusy = false;
+            }, 420);
+        }
+
+        async function finalizeVerifiedScan(similarity) {
+            if (!pendingCandidate) return;
+            const { member, isTeacher } = pendingCandidate;
+            pendingCandidate = null;
+
+            const timeNow = new Date().toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+            if (isTeacher) {
+                lockedTeacher = member;
+                document.getElementById('sideTeacherValue').textContent = `${member.name} (${member.id})`;
+                document.getElementById('sideTeacherValue').className = 'meta-value green';
+
+                document.getElementById('dispAvatar').src = member.photo || DEFAULT_AVATAR;
+                document.getElementById('dispName').textContent = member.name;
+                document.getElementById('dispMeta').textContent = `${member.id} · ${member.dept || 'Faculty'} · Scanned at ${timeNow}`;
+                document.getElementById('dispStatusPill').className = 'result-pill teacher';
+                document.getElementById('dispStatusPill').textContent = 'TEACHER SESSION STARTED';
+
+                populateTeacherSubjects(member);
+
+                start5SecondHold(() => {
+                    if (activeSubjectObj) resetDisplayCardForNextStudent();
+                });
+                return;
+            }
+
+            const graceExpired = graceStartTime && (Date.now() - graceStartTime > GRACE_PERIOD_MS);
+            const autoStatus = graceExpired ? 'LATE' : 'PRESENT';
+
+            await logAttendanceToServer(member, autoStatus, similarity);
+
+            const entry = {
+                id: member.id,
+                label: `${member.name} (${member.id}) — ${timeNow}`
+            };
+
+            sessionRecords.present = sessionRecords.present.filter(x => x.id !== member.id);
+            sessionRecords.late = sessionRecords.late.filter(x => x.id !== member.id);
+            sessionRecords.absent = sessionRecords.absent.filter(x => x.id !== member.id);
+
+            if (autoStatus === 'PRESENT') {
+                sessionRecords.present.push(entry);
+                document.getElementById('dispStatusPill').className = 'result-pill present';
+                document.getElementById('dispStatusPill').textContent = '✓ PRESENT';
+            } else {
+                sessionRecords.late.push(entry);
+                document.getElementById('dispStatusPill').className = 'result-pill late';
+                document.getElementById('dispStatusPill').textContent = '⏰ LATE';
+            }
+
+            document.getElementById('dispAvatar').src = member.photo || DEFAULT_AVATAR;
+            document.getElementById('dispName').textContent = member.name;
+            document.getElementById('dispMeta').textContent = `${member.id} · ${member.dept || 'Student'} · Logged at ${timeNow}`;
+            document.getElementById('holdTitle').textContent = `${member.name} — ${autoStatus}`;
+
+            updateSidebarCounter();
+            renderSummaryLists();
+
+            start5SecondHold(() => {
+                resetDisplayCardForNextStudent();
+            });
+        }
+
+        async function applyAutomaticGraceExpiry() {
+            if (autoAbsentApplied || !activeSubjectObj) return;
+            autoAbsentApplied = true;
+
+            const scannedIds = new Set([
+                ...sessionRecords.present.map(x => x.id),
+                ...sessionRecords.late.map(x => x.id),
+                ...sessionRecords.absent.map(x => x.id)
+            ]);
+
+            const unscannedStudents = coveredStudents.filter(st => !scannedIds.has(st.id));
+            const timeNow = new Date().toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' });
+
+            for (const st of unscannedStudents) {
+                await logAttendanceToServer(st, 'ABSENT', null);
+                sessionRecords.absent.push({
+                    id: st.id,
+                    label: `${st.name} (${st.id}) — Auto-Absent (${timeNow})`
+                });
+            }
+
+            updateSidebarCounter();
+            renderSummaryLists();
+        }
+
+        async function logAttendanceToServer(member, status, similarity) {
+            try {
+                await fetch('/api/scan', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        id: member.id,
+                        status,
+                        teacher: lockedTeacher ? lockedTeacher.name : 'N/A',
+                        subject: activeSubjectObj ? activeSubjectObj.label : 'N/A',
+                        category: lockedTeacher ? (lockedTeacher.dept || 'N/A') : 'N/A',
+                        track: lockedTeacher ? (lockedTeacher.dept || 'N/A') : 'N/A',
+                        date: new Date().toLocaleDateString(),
+                        faceVerified: similarity !== null,
+                        faceSimilarity: similarity
+                    })
+                });
+            } catch (err) {
+                console.warn('Error saving attendance:', err);
+            }
+        }
+
+        function updateSidebarCounter() {
+            const total = sessionRecords.present.length + sessionRecords.late.length + sessionRecords.absent.length;
+            document.getElementById('sideLogCountBadge').textContent = String(total);
+        }
+
+        function renderSummaryLists() {
+            document.getElementById('cntPresent').textContent = String(sessionRecords.present.length);
+            document.getElementById('cntLate').textContent = String(sessionRecords.late.length);
+            document.getElementById('cntAbsent').textContent = String(sessionRecords.absent.length);
+
+            const fill = (id, arr, empty) => {
+                const ul = document.getElementById(id);
+                ul.innerHTML = arr.length
+                    ? arr.map(item => `<li>${item.label}</li>`).join('')
+                    : `<li style="list-style:none; opacity:0.7;">${empty}</li>`;
+            };
+
+            fill('ulPresent', sessionRecords.present, 'None yet');
+            fill('ulLate', sessionRecords.late, 'None yet');
+            fill('ulAbsent', sessionRecords.absent, 'Auto-marked after 15m grace');
+        }
+
+        function exportAttendanceExcel() {
+            const params = new URLSearchParams({
+                teacher: lockedTeacher ? lockedTeacher.name : '',
+                subject: activeSubjectObj ? activeSubjectObj.label : '',
+                category: lockedTeacher ? (lockedTeacher.dept || '') : '',
+                track: lockedTeacher ? (lockedTeacher.dept || '') : ''
+            });
+            window.location.href = `/api/export?${params.toString()}`;
+        }
+
+        window.addEventListener('DOMContentLoaded', async () => {
+            updateClockAndGrace();
+            setInterval(updateClockAndGrace, 1000);
+            await loadMembers();
+            await loadFaceModels();
+
+            if (!qrStarted && typeof Html5QrcodeScanner !== 'undefined') {
+                html5Qr = new Html5QrcodeScanner('reader', { fps: 15, qrbox: { width: 220, height: 220 } });
+                html5Qr.render((decoded) => scanById(decoded));
+                qrStarted = true;
+            }
+        });
+    </script>
+</body>
+</html>

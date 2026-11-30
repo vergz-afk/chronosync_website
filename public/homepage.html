@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CHRONOSYNC x GIST - Homepage</title>
+    <link rel="icon" type="image/png" href="CHRONOSYNC_LOGO.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-outer-start: #061811;
+            --bg-outer-end: #0e3425;
+            --left-white: #ffffff;
+            --left-soft: #f6f8f7;
+            --ink-dark: #111827;
+            --ink-body: #374151;
+            --ink-muted: #6b7280;
+            --line-light: #e5e7eb;
+            --line-mid: #d1d5db;
+            --emerald-primary: #0d9f6e;
+            --emerald-hover: #059669;
+            --right-dark: #071912;
+            --right-green: #14452f;
+            --gold: #f59e0b;
+            --gold-soft: #fcd34d;
+            --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            --font-mono: 'JetBrains Mono', monospace;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: var(--font-sans);
+            min-height: 100vh;
+            background:
+                radial-gradient(circle at 20% 15%, rgba(16, 185, 129, 0.22), transparent 42%),
+                radial-gradient(circle at 85% 85%, rgba(245, 158, 11, 0.14), transparent 44%),
+                linear-gradient(135deg, var(--bg-outer-start) 0%, var(--bg-outer-end) 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 22px;
+            color: var(--ink-dark);
+        }
+
+        /* 2-Layer Split Homepage Container */
+        .hub-split-card {
+            width: 100%;
+            max-width: 1120px;
+            min-height: 600px;
+            background: var(--left-white);
+            border-radius: 20px;
+            overflow: hidden;
+            box-shadow: 0 26px 64px rgba(0, 0, 0, 0.48);
+            border: 1px solid rgba(255, 255, 255, 0.7);
+            display: grid;
+            grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
+        }
+
+        @media (max-width: 920px) {
+            .hub-split-card {
+                grid-template-columns: 1fr;
+                min-height: auto;
+            }
+        }
+
+        /* LEFT LAYER: Clean White Destination Selector */
+        .left-pane {
+            background: var(--left-white);
+            padding: 36px 38px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 24px;
+        }
+
+        @media (max-width: 560px) {
+            .left-pane {
+                padding: 26px 22px;
+            }
+        }
+
+        .top-mini-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding-bottom: 14px;
+            border-bottom: 1px solid var(--line-light);
+        }
+
+        .school-mini-badge {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .school-mini-badge img {
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            object-fit: contain;
+            border: 1px solid var(--line-mid);
+            background: #ffffff;
+            padding: 2px;
+        }
+
+        .school-mini-text {
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: var(--ink-body);
+            line-height: 1.25;
+        }
+
+        .school-mini-text span {
+            display: block;
+            font-family: var(--font-mono);
+            font-size: 0.65rem;
+            color: var(--ink-muted);
+            font-weight: 600;
+        }
+
+        .clock-chip {
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            color: var(--ink-body);
+            background: var(--left-soft);
+            border: 1px solid var(--line-light);
+            padding: 5px 10px;
+            border-radius: 999px;
+            white-space: nowrap;
+        }
+
+        .heading-block {
+            margin-top: 20px;
+        }
+
+        .heading-block h1 {
+            font-size: 1.65rem;
+            font-weight: 800;
+            color: var(--ink-dark);
+            letter-spacing: -0.02em;
+        }
+
+        .heading-block p {
+            font-size: 0.86rem;
+            color: var(--ink-muted);
+            margin-top: 5px;
+            line-height: 1.5;
+        }
+
+        .destination-list {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            margin-top: 20px;
+        }
+
+        .dest-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            padding: 14px 16px;
+            border-radius: 12px;
+            border: 1px solid var(--line-light);
+            background: var(--left-soft);
+            text-decoration: none;
+            color: var(--ink-dark);
+            transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+        }
+
+        .dest-item:hover {
+            background: #ffffff;
+            border-color: var(--emerald-primary);
+            transform: translateY(-1px);
+            box-shadow: 0 6px 18px rgba(13, 159, 110, 0.12);
+        }
+
+        .dest-left {
+            display: flex;
+            align-items: center;
+            gap: 13px;
+        }
+
+        .dest-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            background: #ffffff;
+            border: 1px solid var(--line-mid);
+            display: grid;
+            place-items: center;
+            font-size: 1.15rem;
+            flex-shrink: 0;
+        }
+
+        .dest-title {
+            font-size: 0.94rem;
+            font-weight: 700;
+            color: var(--ink-dark);
+        }
+
+        .dest-sub {
+            font-size: 0.78rem;
+            color: var(--ink-muted);
+            margin-top: 2px;
+        }
+
+        .dest-cta {
+            padding: 8px 14px;
+            border-radius: 8px;
+            background: var(--emerald-primary);
+            color: #ffffff;
+            font-size: 0.78rem;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+
+        .dest-item:hover .dest-cta {
+            background: var(--emerald-hover);
+        }
+
+        .left-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+            padding-top: 14px;
+            border-top: 1px solid var(--line-light);
+            font-size: 0.76rem;
+            color: var(--ink-muted);
+        }
+
+        .left-footer strong {
+            font-family: var(--font-mono);
+            color: var(--ink-dark);
+        }
+
+        /* RIGHT LAYER: Company Logo with Rich Background */
+        .right-pane {
+            position: relative;
+            background:
+                radial-gradient(circle at 50% 38%, rgba(245, 158, 11, 0.22), transparent 52%),
+                radial-gradient(circle at 20% 85%, rgba(16, 185, 129, 0.24), transparent 50%),
+                linear-gradient(155deg, var(--right-dark) 0%, var(--right-green) 100%);
+            padding: 36px 32px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            text-align: center;
+            color: #f9fafb;
+            border-left: 1px solid var(--line-light);
+            overflow: hidden;
+        }
+
+        @media (max-width: 920px) {
+            .right-pane {
+                border-left: none;
+                border-top: 1px solid var(--line-light);
+                padding: 32px 24px;
+                gap: 20px;
+            }
+        }
+
+        .right-bg-pattern {
+            position: absolute;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+            background-size: 28px 28px;
+            pointer-events: none;
+        }
+
+        .right-content {
+            position: relative;
+            z-index: 1;
+            width: 100%;
+            max-width: 390px;
+            margin: auto 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .logo-frame-box {
+            width: 100%;
+            background: rgba(7, 25, 18, 0.72);
+            border: 1px solid rgba(252, 211, 77, 0.35);
+            border-radius: 16px;
+            padding: 24px 20px;
+            backdrop-filter: blur(8px);
+            box-shadow: 0 14px 32px rgba(0, 0, 0, 0.35);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .company-logo-img {
+            width: auto;
+            max-width: 280px;
+            max-height: 92px;
+            object-fit: contain;
+            display: block;
+            filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.45));
+        }
+
+        .company-logo-fallback {
+            font-size: 1.65rem;
+            font-weight: 800;
+            letter-spacing: 0.05em;
+            color: #ffffff;
+        }
+
+        .company-logo-fallback span {
+            color: var(--gold-soft);
+        }
+
+        .company-tagline {
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            font-weight: 600;
+            color: var(--gold-soft);
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+
+        .campus-info-card {
+            width: 100%;
+            background: rgba(7, 25, 18, 0.58);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 14px;
+            padding: 16px 18px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            text-align: left;
+        }
+
+        .campus-info-card img {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            object-fit: contain;
+            background: #ffffff;
+            border: 1.5px solid var(--gold);
+            padding: 3px;
+            flex-shrink: 0;
+        }
+
+        .campus-name {
+            font-size: 0.84rem;
+            font-weight: 700;
+            color: #ffffff;
+            line-height: 1.3;
+        }
+
+        .campus-sub {
+            font-family: var(--font-mono);
+            font-size: 0.68rem;
+            color: #cbd5e1;
+            margin-top: 2px;
+        }
+
+        .right-bottom-note {
+            position: relative;
+            z-index: 1;
+            font-family: var(--font-mono);
+            font-size: 0.68rem;
+            color: rgba(243, 247, 245, 0.72);
+            letter-spacing: 0.04em;
+        }
+
+        /* ChronoSync Branded Loading Transition Overlay (5s+) */
+        .loader-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            background:
+                radial-gradient(circle at 50% 35%, rgba(245, 158, 11, 0.2), transparent 48%),
+                radial-gradient(circle at 50% 75%, rgba(16, 185, 129, 0.22), transparent 52%),
+                linear-gradient(150deg, #04110c 0%, #071912 52%, #0e3425 100%);
+            backdrop-filter: blur(12px);
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: opacity 0.28s ease, visibility 0.28s ease;
+        }
+
+        .loader-overlay.active {
+            opacity: 1;
+            visibility: visible;
+            pointer-events: auto;
+        }
+
+        .loader-grid-bg {
+            position: absolute;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+            background-size: 32px 32px;
+            pointer-events: none;
+        }
+
+        .loader-card {
+            position: relative;
+            z-index: 1;
+            width: 100%;
+            max-width: 440px;
+            background: rgba(7, 25, 18, 0.84);
+            border: 1px solid rgba(252, 211, 77, 0.35);
+            border-radius: 22px;
+            padding: 34px 28px 30px;
+            text-align: center;
+            box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65);
+            color: #f9fafb;
+        }
+
+        .loader-ring-stage {
+            position: relative;
+            width: 176px;
+            height: 176px;
+            margin: 0 auto 20px;
+            display: grid;
+            place-items: center;
+        }
+
+        .loader-orbit-outer {
+            position: absolute;
+            inset: 0;
+            border-radius: 50%;
+            border: 2px dashed rgba(252, 211, 77, 0.5);
+            animation: chronoSpin 7s linear infinite;
+        }
+
+        .loader-orbit-arc {
+            position: absolute;
+            inset: 8px;
+            border-radius: 50%;
+            border: 3px solid transparent;
+            border-top-color: var(--gold-soft);
+            border-right-color: var(--emerald-primary);
+            animation: chronoSpinReverse 2.4s linear infinite;
+        }
+
+        .loader-logo-core {
+            position: relative;
+            z-index: 2;
+            width: 124px;
+            height: 124px;
+            border-radius: 50%;
+            background: rgba(10, 31, 22, 0.95);
+            border: 1.5px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 0 28px rgba(245, 158, 11, 0.22);
+            display: grid;
+            place-items: center;
+            padding: 14px;
+            animation: chronoPulse 2.2s ease-in-out infinite;
+        }
+
+        .loader-logo-core img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            display: block;
+        }
+
+        .loader-logo-fallback {
+            font-size: 0.95rem;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            color: #ffffff;
+        }
+
+        .loader-logo-fallback span {
+            color: var(--gold-soft);
+        }
+
+        .loader-target-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-family: var(--font-mono);
+            font-size: 0.68rem;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--gold-soft);
+            background: rgba(245, 158, 11, 0.12);
+            border: 1px solid rgba(252, 211, 77, 0.3);
+            padding: 5px 12px;
+            border-radius: 999px;
+            margin-bottom: 10px;
+        }
+
+        .loader-title {
+            font-size: 1.2rem;
+            font-weight: 800;
+            color: #ffffff;
+            letter-spacing: -0.01em;
+        }
+
+        .loader-status {
+            font-size: 0.82rem;
+            color: #cbd5e1;
+            margin-top: 6px;
+            min-height: 22px;
+        }
+
+        .loader-bar-track {
+            width: 100%;
+            height: 7px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.1);
+            overflow: hidden;
+            margin-top: 20px;
+        }
+
+        .loader-bar-fill {
+            height: 100%;
+            width: 0%;
+            border-radius: 999px;
+            background: linear-gradient(90deg, var(--emerald-primary) 0%, var(--gold-soft) 100%);
+            transition: width 0.08s linear;
+        }
+
+        .loader-meta-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-top: 10px;
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            color: rgba(243, 247, 245, 0.72);
+        }
+
+        @keyframes chronoSpin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        @keyframes chronoSpinReverse {
+            from { transform: rotate(360deg); }
+            to { transform: rotate(0deg); }
+        }
+
+        @keyframes chronoPulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.04); }
+        }
+    </style>
+</head>
+<body>
+    <div class="hub-split-card">
+        <!-- LEFT LAYER: Clean White Destination Selector -->
+        <section class="left-pane">
+            <div>
+                <div class="top-mini-header">
+                    <div class="school-mini-badge">
+                        <img src="logo.png" alt="GIST Logo" onerror="this.style.display='none';">
+                        <div class="school-mini-text">
+                            Gateways Institute of Science and Technology
+                            <span>ANTIPOLO CAMPUS</span>
+                        </div>
+                    </div>
+                    <div class="clock-chip" id="liveClock">--:--:--</div>
+                </div>
+
+                <div class="heading-block">
+                    <h1>Welcome to ChronoSync</h1>
+                    <p>Choose where you want to go: Admin portal, attendance scanner, or member registration.</p>
+                </div>
+
+                <nav class="destination-list" aria-label="System Destinations">
+                    <a
+                        href="chronosync-admin.html"
+                        class="dest-item"
+                        data-module-name="Admin Portal"
+                        data-module-desc="Loading attendance logs, member records & monitoring..."
+                    >
+                        <div class="dest-left">
+                            <div class="dest-icon">🛡️</div>
+                            <div>
+                                <div class="dest-title">Admin</div>
+                                <div class="dest-sub">Attendance logs, member records, notifications &amp; monitoring</div>
+                            </div>
+                        </div>
+                        <span class="dest-cta">Open →</span>
+                    </a>
+
+                    <a
+                        href="index.html"
+                        class="dest-item"
+                        data-module-name="Attendance Scanner"
+                        data-module-desc="Initializing QR attendance scanner & schedule feed..."
+                    >
+                        <div class="dest-left">
+                            <div class="dest-icon">📷</div>
+                            <div>
+                                <div class="dest-title">Scanner</div>
+                                <div class="dest-sub">Scan student &amp; teacher QR IDs for time-in and time-out</div>
+                            </div>
+                        </div>
+                        <span class="dest-cta">Open →</span>
+                    </a>
+
+                    <a
+                        href="/register.html"
+                        class="dest-item"
+                        data-module-name="Member Registration"
+                        data-module-desc="Preparing enrollment form & QR ID card generator..."
+                    >
+                        <div class="dest-left">
+                            <div class="dest-icon">📝</div>
+                            <div>
+                                <div class="dest-title">Register</div>
+                                <div class="dest-sub">Enroll new members and generate printable QR ID cards</div>
+                            </div>
+                        </div>
+                        <span class="dest-cta">Open →</span>
+                    </a>
+                </nav>
+            </div>
+
+            <div class="left-footer">
+                <span>Registered Members: <strong id="memberCount">—</strong></span>
+                <span>3 System Modules</span>
+            </div>
+        </section>
+
+        <!-- RIGHT LAYER: Company Logo with Background -->
+        <aside class="right-pane">
+            <div class="right-bg-pattern"></div>
+
+            <div class="right-content">
+                <div class="logo-frame-box">
+                    <img
+                        src="CHRONOSYNC_LOGO.png"
+                        alt="ChronoSync Logo"
+                        class="company-logo-img"
+                        onerror="this.style.display='none'; document.getElementById('heroLogoFallback').style.display='block';"
+                    >
+                    <div id="heroLogoFallback" class="company-logo-fallback" style="display:none;">
+                        CHRONO<span>SYNC</span>
+                    </div>
+                    <div class="company-tagline">Sync Today. Innovate Tomorrow.</div>
+                </div>
+
+                <div class="campus-info-card">
+                    <img src="logo.png" alt="GIST Seal" onerror="this.style.display='none';">
+                    <div>
+                        <div class="campus-name">Gateways Institute of Science and Technology</div>
+                        <div class="campus-sub">CHRONOSYNC GATEWAY · ANTIPOLO</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="right-bottom-note">CHRONOSYNC x GIST · CAMPUS MANAGEMENT</div>
+        </aside>
+    </div>
+
+    <!-- CHRONOSYNC LOADING TRANSITION OVERLAY -->
+    <div id="chronoLoaderOverlay" class="loader-overlay" role="status" aria-live="polite" aria-hidden="true">
+        <div class="loader-grid-bg"></div>
+        <div class="loader-card">
+            <div class="loader-ring-stage">
+                <div class="loader-orbit-outer"></div>
+                <div class="loader-orbit-arc"></div>
+                <div class="loader-logo-core">
+                    <img
+                        src="CHRONOSYNC_LOGO.png"
+                        alt="ChronoSync Loading Logo"
+                        onerror="this.style.display='none'; document.getElementById('loaderLogoFallback').style.display='block';"
+                    >
+                    <div id="loaderLogoFallback" class="loader-logo-fallback" style="display:none;">
+                        CHRONO<span>SYNC</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="loader-target-badge" id="loaderTargetBadge">CHRONOSYNC · TRANSITION</div>
+            <div class="loader-title" id="loaderTitle">Launching Module</div>
+            <div class="loader-status" id="loaderStatus">Syncing workspace assets...</div>
+
+            <div class="loader-bar-track">
+                <div class="loader-bar-fill" id="loaderBarFill"></div>
+            </div>
+
+            <div class="loader-meta-row">
+                <span id="loaderPercent">0%</span>
+                <span id="loaderCountdown">5.2s</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const TRANSITION_DURATION_MS = 5200; // At least 5 seconds loading transition
+        let isTransitioning = false;
+        let loaderRafId = null;
+
+        function updateClock() {
+            const now = new Date();
+            document.getElementById('liveClock').textContent = now.toLocaleTimeString('en-PH', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit'
+            });
+        }
+
+        async function loadMemberCount() {
+            const el = document.getElementById('memberCount');
+            try {
+                const res = await fetch('/api/members');
+                if (!res.ok) throw new Error('Network error');
+                const data = await res.json();
+                if (data && Array.isArray(data.members)) {
+                    el.textContent = String(data.members.length);
+                    return;
+                }
+            } catch (_) {}
+
+            try {
+                const raw = localStorage.getItem('chronosync_master_students_v2');
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed)) {
+                        el.textContent = String(parsed.length);
+                        return;
+                    }
+                }
+            } catch (_) {}
+
+            el.textContent = '0';
+        }
+
+        function startModuleTransition(targetUrl, moduleName, customDesc) {
+            if (isTransitioning || !targetUrl) return;
+            isTransitioning = true;
+
+            const overlay = document.getElementById('chronoLoaderOverlay');
+            const badgeEl = document.getElementById('loaderTargetBadge');
+            const titleEl = document.getElementById('loaderTitle');
+            const statusEl = document.getElementById('loaderStatus');
+            const barEl = document.getElementById('loaderBarFill');
+            const pctEl = document.getElementById('loaderPercent');
+            const countdownEl = document.getElementById('loaderCountdown');
+
+            badgeEl.textContent = `CHRONOSYNC · ${moduleName.toUpperCase()}`;
+            titleEl.textContent = `Opening ${moduleName}`;
+            statusEl.textContent = customDesc || 'Preparing ChronoSync workspace...';
+            barEl.style.width = '0%';
+            pctEl.textContent = '0%';
+            countdownEl.textContent = `${(TRANSITION_DURATION_MS / 1000).toFixed(1)}s`;
+
+            overlay.setAttribute('aria-hidden', 'false');
+            overlay.classList.add('active');
+
+            const startTime = performance.now();
+
+            function step(now) {
+                const elapsed = now - startTime;
+                const progress = Math.min(1, elapsed / TRANSITION_DURATION_MS);
+                const percent = Math.round(progress * 100);
+                const remainingSec = Math.max(0, (TRANSITION_DURATION_MS - elapsed) / 1000);
+
+                barEl.style.width = `${percent}%`;
+                pctEl.textContent = `${percent}%`;
+                countdownEl.textContent = `${remainingSec.toFixed(1)}s`;
+
+                if (progress < 0.35) {
+                    statusEl.textContent = `Connecting to ${moduleName} module...`;
+                } else if (progress < 0.75) {
+                    statusEl.textContent = 'Verifying GIST Antipolo & ChronoSync session...';
+                } else if (progress < 1) {
+                    statusEl.textContent = `Finalizing ${moduleName} interface...`;
+                }
+
+                if (progress < 1) {
+                    loaderRafId = requestAnimationFrame(step);
+                } else {
+                    window.location.href = targetUrl;
+                }
+            }
+
+            loaderRafId = requestAnimationFrame(step);
+        }
+
+        function resetTransitionOverlay() {
+            if (loaderRafId) {
+                cancelAnimationFrame(loaderRafId);
+                loaderRafId = null;
+            }
+            isTransitioning = false;
+            const overlay = document.getElementById('chronoLoaderOverlay');
+            overlay.classList.remove('active');
+            overlay.setAttribute('aria-hidden', 'true');
+            document.getElementById('loaderBarFill').style.width = '0%';
+            document.getElementById('loaderPercent').textContent = '0%';
+        }
+
+        document.querySelectorAll('.dest-item').forEach((link) => {
+            link.addEventListener('click', (event) => {
+                event.preventDefault();
+                const url = link.getAttribute('href');
+                const name = link.getAttribute('data-module-name') || 'Module';
+                const desc = link.getAttribute('data-module-desc') || '';
+                startModuleTransition(url, name, desc);
+            });
+        });
+
+        window.addEventListener('pageshow', resetTransitionOverlay);
+
+        updateClock();
+        setInterval(updateClock, 1000);
+        loadMemberCount();
+    </script>
+</body>
+</html>
