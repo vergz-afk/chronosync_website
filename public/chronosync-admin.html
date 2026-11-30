@@ -2166,22 +2166,23 @@
       apiMembers.forEach((m, i) => {
         const course = m.DepartmentOrCourse || m.department_or_course || "Techvoc · ITS";
         const prog = detectProg(course);
-        const mid = String(m.MemberID || m.member_id || "").trim().toUpperCase();
-        const mName = String(m.FullName || m.full_name || "").trim();
-        const mEmail = String(m.Email || m.email || "").trim();
+        const mid = String(m.MemberID || m.member_id || m.memberId || "").trim().toUpperCase();
+        const mName = String(m.FullName || m.full_name || m.fullName || "").trim();
+        // Registration is the source of truth. Never construct an email from a person's name.
+        const mEmail = String(m.Gmail || m.gmail || m.Email || m.email || "").trim().toLowerCase();
         const key = `${mid}::${mName.toLowerCase()}`;
 
-        const idx = masterStudents.findIndex(
-          (s) =>
-            (mid && s.id.toUpperCase() === mid) ||
-            (mName && s.name.toLowerCase() === mName.toLowerCase())
-        );
+        // Prefer the unique Member ID. Use name matching only for legacy API rows without an ID.
+        const idx = mid
+          ? masterStudents.findIndex((s) => String(s.id || "").trim().toUpperCase() === mid)
+          : masterStudents.findIndex((s) => mName && String(s.name || "").trim().toLowerCase() === mName.toLowerCase());
 
         if (idx >= 0) {
-          if (!masterStudents[idx].registered) {
-            masterStudents[idx].enrollmentNotified = true;
-          }
-          if (mEmail) masterStudents[idx].email = mEmail;
+          masterStudents[idx].registered = true;
+          masterStudents[idx].enrollmentNotified = false;
+          masterStudents[idx].email = mEmail;
+          masterStudents[idx].name = mName || masterStudents[idx].name;
+          masterStudents[idx].role = m.Role || m.role || masterStudents[idx].role || "Student";
         } else if (mName) {
           masterStudents.push({
             id: mid || `GIST-26-NEW-${String(i + 1).padStart(3, "0")}`,
@@ -2190,11 +2191,11 @@
             prog,
             course,
             sec: prog === "HRS" ? "HRS-SETA" : prog === "ICT" ? "ICT-3A" : prog === "SHS" ? "SHS-12A" : "ITS-2A",
-            email: mEmail || `${mName.toLowerCase().replace(/[^a-z0-9]+/g, ".")}@gmail.com`,
-            registered: false,
-            enrollmentNotified: true,
+            email: mEmail,
+            registered: true,
+            enrollmentNotified: false,
             notifiedAt: "",
-            date: toIso(m.CreatedAt || m.created_at)
+            date: toIso(m.CreatedAt || m.created_at || m.createdAt)
           });
         }
 
@@ -2215,8 +2216,13 @@
     function openGmailModalForSingle(id) {
       const st = masterStudents.find((s) => s.id === id);
       if (!st) return;
+      const actualEmail = String(st.email || "").trim();
+      if (!actualEmail) {
+        alert("No Gmail address was provided during registration. The Admin will not create one automatically.");
+        return;
+      }
       document.getElementById("gmStudentId").value = st.id;
-      document.getElementById("gmTo").value = st.email;
+      document.getElementById("gmTo").value = actualEmail;
       document.getElementById("gmSubject").value = `ChronoSync Registration Reminder - ${st.prog} (${st.id})`;
       document.getElementById("gmBody").value =
         `Hi ${st.name},\n\nYou are listed in GIST Antipolo's master enrollment for ${st.course} (${st.sec}), but your ChronoSync registration is still pending.\n\nPlease complete your registration as soon as possible so your QR attendance log is active.\n\n- ChronoSync Admin (GIST Antipolo)`;
@@ -2225,20 +2231,26 @@
 
     function notifyFilteredUnregistered() {
       const q = (document.getElementById("searchBox").value || "").trim().toLowerCase();
-      const targets = masterStudents.filter((s) => {
+      const matchingTargets = masterStudents.filter((s) => {
         if (s.registered) return false;
         const pOk = progFilter === "ALL" || s.prog === progFilter;
-        const hay = `${s.name} ${s.id} ${s.email} ${s.course} ${s.sec}`.toLowerCase();
+        const hay = `${s.name} ${s.id} ${s.email || ""} ${s.course} ${s.sec}`.toLowerCase();
         return pOk && (!q || hay.includes(q));
       });
+      const targets = matchingTargets.filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s.email || "").trim()));
 
       if (!targets.length) {
-        alert("No unregistered students in the current filter.");
+        alert(matchingTargets.length
+          ? "The matching unregistered students have no valid Gmail address on record. No email was generated."
+          : "No unregistered students in the current filter.");
         return;
       }
 
+      if (targets.length < matchingTargets.length) {
+        alert(`${matchingTargets.length - targets.length} student(s) were skipped because no valid Gmail address is recorded.`);
+      }
       document.getElementById("gmStudentId").value = targets.map((t) => t.id).join(",");
-      document.getElementById("gmTo").value = targets.map((t) => t.email).join(", ");
+      document.getElementById("gmTo").value = targets.map((t) => t.email.trim()).join(", ");
       document.getElementById("gmSubject").value = `ChronoSync Registration Reminder (${targets.length} Students)`;
       document.getElementById("gmBody").value =
         `Hello GIST Students,\n\nThis is a reminder from ChronoSync Admin that your QR registration is still pending. Please register today to keep your attendance records updated.\n\n- ChronoSync Admin (GIST Antipolo)`;
@@ -2940,7 +2952,9 @@
       document.getElementById("enrolledTableBody").innerHTML = rows.length
         ? rows.map((m) => {
             let statusBadge = `<span class="badge b-late">Not Registered</span>`;
-            let actionHtml = `<button type="button" class="mini-gmail" onclick="openGmailModalForSingle('${m.id}')">✉ Gmail</button>`;
+            let actionHtml = m.email
+              ? `<button type="button" class="mini-gmail" onclick="openGmailModalForSingle('${m.id}')">✉ Gmail</button>`
+              : `<span style="font-size:0.7rem;color:var(--ink-muted);">No Gmail</span>`;
 
             if (m.registered) {
               statusBadge = `<span class="badge b-ontime">Registered</span>`;
@@ -2967,7 +2981,7 @@
                 </td>
                 <td>${m.course}</td>
                 <td>${m.sec}</td>
-                <td style="font-size:0.74rem;color:var(--ink-muted);">${m.email}</td>
+                <td style="font-size:0.74rem;color:var(--ink-muted);">${m.email || "Not Provided"}</td>
                 <td>
                   ${statusBadge}
                   ${notifNote}
@@ -3032,7 +3046,7 @@
       const rows = [["ID", "Name", "Program", "Section", "Email", "RegistrationStatus"]];
       members.forEach((m) => {
         const st = m.registered ? "Registered" : (m.enrollmentNotified ? "Pending" : "Not Registered");
-        rows.push([m.id, m.name, m.course, m.sec, m.email, st]);
+        rows.push([m.id, m.name, m.course, m.sec, m.email || "Not Provided", st]);
       });
       const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
