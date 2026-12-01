@@ -1405,23 +1405,9 @@
           <span class="nav-count">8</span>
         </button>
 
-        <div class="nav-group-label">Programs (30 ea.)</div>
-        <button type="button" class="nav-item" onclick="filterByProg('ITS')">
-          <span class="nav-left"><span class="dot" style="background:#10b981;"></span><span>Techvoc · ITS</span></span>
-          <span class="nav-count" id="cntITS">0</span>
-        </button>
-        <button type="button" class="nav-item" onclick="filterByProg('HRS')">
-          <span class="nav-left"><span class="dot" style="background:#eab308;"></span><span>Techvoc · HRS</span></span>
-          <span class="nav-count" id="cntHRS">0</span>
-        </button>
-        <button type="button" class="nav-item" onclick="filterByProg('ICT')">
-          <span class="nav-left"><span class="dot" style="background:#2dd4bf;"></span><span>Techvoc · ICT</span></span>
-          <span class="nav-count" id="cntICT">0</span>
-        </button>
-        <button type="button" class="nav-item" onclick="filterByProg('SHS')">
-          <span class="nav-left"><span class="dot" style="background:#f59e0b;"></span><span>SHS (G11–G12)</span></span>
-          <span class="nav-count" id="cntSHS">0</span>
-        </button>
+        <div class="nav-group-label">Programs</div>
+        <button type="button" class="nav-item" onclick="filterByProg('TECHVOC')"><span class="nav-left"><span class="dot" style="background:#10b981;"></span><span>Techvoc</span></span><span class="nav-count" id="cntTECHVOC">0</span></button>
+        <button type="button" class="nav-item" onclick="filterByProg('SHS')"><span class="nav-left"><span class="dot" style="background:#f59e0b;"></span><span>Senior High School</span></span><span class="nav-count" id="cntSHS">0</span></button>
       </div>
 
       <div class="sidebar-foot">
@@ -1530,11 +1516,9 @@
       <!-- Filter Bar -->
       <div class="filter-bar">
         <div class="filter-left">
-          <button type="button" class="pill-filter active" data-p="ALL" onclick="setProgFilter('ALL')">All Programs ✕</button>
-          <button type="button" class="pill-filter" data-p="ITS" onclick="setProgFilter('ITS')">ITS (30)</button>
-          <button type="button" class="pill-filter" data-p="HRS" onclick="setProgFilter('HRS')">HRS (30)</button>
-          <button type="button" class="pill-filter" data-p="ICT" onclick="setProgFilter('ICT')">ICT (30)</button>
-          <button type="button" class="pill-filter" data-p="SHS" onclick="setProgFilter('SHS')">SHS (30)</button>
+          <button type="button" class="pill-filter active" data-p="ALL" onclick="setProgFilter('ALL')">All Programs</button>
+          <button type="button" class="pill-filter" data-p="TECHVOC" onclick="setProgFilter('TECHVOC')">Techvoc</button>
+          <button type="button" class="pill-filter" data-p="SHS" onclick="setProgFilter('SHS')">Senior High School</button>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button type="button" class="btn btn-gold" onclick="notifyFilteredUnregistered()">✉ Notify Unregistered (Gmail)</button>
@@ -1668,7 +1652,7 @@
           <div class="panel-head">
             <div>
               <div class="panel-title">Master Enrolled Students & Registration Guide</div>
-              <div class="panel-sub" id="regGuideSub">30 sample students per program (120 total) · Pending button appears only after enrollment notice</div>
+              <div class="panel-sub" id="regGuideSub">New registrations require manual admin verification before becoming Verified.</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" class="pill-filter active" data-r="ALL" onclick="setRegFilter('ALL')">All</button>
@@ -1680,7 +1664,7 @@
 
           <div class="guide-banner">
             <div>
-              <strong>Registration Guide:</strong> Unnotified students show <strong>✉ Gmail</strong>. Once they notify enrollment, <strong>Pending</strong> appears—click <strong>Pending</strong> once to mark <strong>Registered</strong> and remove the button.
+              <strong>Registration Guide:</strong> Unregistered students show <strong>✉ Gmail</strong>. New registration submissions appear as <strong>Pending Verification</strong>. Only an admin clicking <strong>Approve</strong> changes the status to <strong>Verified</strong>. Use <strong>Delete</strong> to remove unwanted registrations.
             </div>
             <span id="regSummaryPill" style="font-family:var(--font-mono);font-weight:700;">0 / 0 Registered</span>
           </div>
@@ -1823,6 +1807,8 @@
     const MASTER_STUDENTS_KEY = "chronosync_master_students_v2";
     const NOTIFS_KEY = "chronosync_admin_notifs_v2";
     const NOTIF_TRASH_KEY = "chronosync_admin_notif_trash_v1";
+    const NOTIF_DISMISSED_KEY = "chronosync_admin_notif_dismissed_v1";
+    const DELETED_STUDENTS_KEY = "chronosync_admin_deleted_students_v1";
 
     // One-time clean start for this browser profile. This clears old local admin records,
     // but intentionally does not delete anything from a connected server/database.
@@ -2029,15 +2015,25 @@
       }
     }
 
-    function pushAdminNotification(title, message, unread = true) {
+    function getManilaDateTime(value) { const d = value ? new Date(value) : null; return d && !Number.isNaN(d.getTime()) ? d : null; }
+    function manilaDate(value) {
+      const d = getManilaDateTime(value) || new Date();
+      return new Intl.DateTimeFormat("en-CA", {timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit"}).format(d);
+    }
+    function manilaTime(value) {
+      const d = getManilaDateTime(value);
+      return d ? new Intl.DateTimeFormat("en-PH",{timeZone:"Asia/Manila",hour:"2-digit",minute:"2-digit",hour12:true}).format(d) : nowTime();
+    }
+    function readIdSet(key) { try { return new Set(JSON.parse(localStorage.getItem(key)||"[]").map(String)); } catch (_) { return new Set(); } }
+    let dismissedServerNotificationIds = readIdSet(NOTIF_DISMISSED_KEY);
+    let deletedStudentIds = readIdSet(DELETED_STUDENTS_KEY);
+    function persistIdSet(key,set) { try { localStorage.setItem(key,JSON.stringify([...set])); } catch (_) {} }
+    function pushAdminNotification(title, message, unread = true, createdAt = null) {
       autoMoveEndedDayNotifications();
+      const stamp = getManilaDateTime(createdAt) || new Date();
       adminNotifications.unshift({
         id: `NTF-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        title,
-        message,
-        time: nowTime(),
-        date: toIso(new Date()),
-        unread
+        title, message, time: manilaTime(stamp), date: manilaDate(stamp), createdAt: stamp.toISOString(), unread
       });
       saveNotifications();
       renderNotifications();
@@ -2047,6 +2043,8 @@
       const idx = adminNotifications.findIndex((n) => n.id === id);
       if (idx < 0) return;
       const [item] = adminNotifications.splice(idx, 1);
+      dismissedServerNotificationIds.add(String(item.id));
+      persistIdSet(NOTIF_DISMISSED_KEY, dismissedServerNotificationIds);
       trashedNotifications.unshift({
         ...item,
         date: item.date || toIso(new Date()),
@@ -2061,6 +2059,7 @@
       if (!adminNotifications.length) return;
       const dayNow = toIso(new Date());
       adminNotifications.forEach((item) => {
+        dismissedServerNotificationIds.add(String(item.id));
         trashedNotifications.unshift({
           ...item,
           date: item.date || dayNow,
@@ -2069,6 +2068,7 @@
         });
       });
       adminNotifications = [];
+      persistIdSet(NOTIF_DISMISSED_KEY, dismissedServerNotificationIds);
       saveNotifications();
       renderNotifications();
     }
@@ -2203,7 +2203,11 @@
       try {
         const saved = JSON.parse(localStorage.getItem(MASTER_STUDENTS_KEY) || "null");
         if (Array.isArray(saved)) {
-          masterStudents = saved;
+          masterStudents = saved.map((student) => {
+            const verified = student.adminVerified === true;
+            const submitted = Boolean(student.registrationSubmitted || student.registered || student.enrollmentNotified);
+            return {...student, registered:verified, adminVerified:verified, registrationSubmitted:submitted, enrollmentNotified:!verified && submitted};
+          }).filter((student) => !deletedStudentIds.has(String(student.id || "").trim().toUpperCase()));
           return;
         }
       } catch (_) {}
@@ -2222,15 +2226,26 @@
       }).catch(() => {});
     }
 
-    // One-way transition: Pending -> Registered (removes Pending button once approved)
+    // Registration remains pending until an administrator explicitly approves it.
     function approvePendingToRegistered(id) {
       const st = masterStudents.find((s) => s.id === id);
       if (!st) return;
+      st.adminVerified = true;
+      st.registrationSubmitted = true;
       st.registered = true;
       st.enrollmentNotified = false;
       saveMasterStudents();
       saveTodaySnapshotToArchive();
       renderAll();
+    }
+
+    function deleteEnrolledStudent(id) {
+      const st = masterStudents.find((s) => String(s.id) === String(id));
+      if (!st || !confirm(`Permanently remove ${st.name} (${st.id}) from this admin roster?`)) return;
+      deletedStudentIds.add(String(st.id).trim().toUpperCase());
+      persistIdSet(DELETED_STUDENTS_KEY, deletedStudentIds);
+      masterStudents = masterStudents.filter((item) => String(item.id) !== String(id));
+      saveMasterStudents(); saveTodaySnapshotToArchive(); renderAll();
     }
 
     function mergeLiveApiMembers(apiMembers, isInitial) {
@@ -2244,6 +2259,7 @@
         // Registration is the source of truth. Never construct an email from a person's name.
         const mEmail = String(m.Gmail || m.gmail || m.Email || m.email || "").trim().toLowerCase();
         const key = `${mid}::${mName.toLowerCase()}`;
+        if (mid && deletedStudentIds.has(mid)) { knownMemberKeys.add(key); return; }
 
         // Prefer the unique Member ID. Use name matching only for legacy API rows without an ID.
         const idx = mid
@@ -2251,11 +2267,14 @@
           : masterStudents.findIndex((s) => mName && String(s.name || "").trim().toLowerCase() === mName.toLowerCase());
 
         if (idx >= 0) {
-          masterStudents[idx].registered = true;
-          masterStudents[idx].enrollmentNotified = false;
+          masterStudents[idx].registrationSubmitted = true;
+          masterStudents[idx].registered = Boolean(masterStudents[idx].adminVerified);
+          masterStudents[idx].enrollmentNotified = !masterStudents[idx].adminVerified;
           masterStudents[idx].email = mEmail;
           masterStudents[idx].name = mName || masterStudents[idx].name;
           masterStudents[idx].role = m.Role || m.role || masterStudents[idx].role || "Student";
+          const createdAt = m.CreatedAt || m.created_at || m.createdAt || null;
+          if (createdAt) { masterStudents[idx].createdAt = createdAt; masterStudents[idx].date = manilaDate(createdAt); }
         } else if (mName) {
           masterStudents.push({
             id: mid || `GIST-26-NEW-${String(i + 1).padStart(3, "0")}`,
@@ -2265,19 +2284,20 @@
             course,
             sec: "",
             email: mEmail,
-            registered: true,
-            enrollmentNotified: false,
+            registered: false,
+            adminVerified: false,
+            registrationSubmitted: true,
+            enrollmentNotified: true,
             notifiedAt: "",
-            date: toIso(m.CreatedAt || m.created_at || m.createdAt)
+            date: manilaDate(m.CreatedAt || m.created_at || m.createdAt),
+            createdAt: m.CreatedAt || m.created_at || m.createdAt || ""
           });
         }
 
         if (!isInitial && !knownMemberKeys.has(key) && mName) {
           hasNewAlert = true;
-          pushAdminNotification(
-            "New Student Registered",
-            `${mName} (${mid || "ID"}) registered under ${course}.`
-          );
+          const registeredAt = m.CreatedAt || m.created_at || m.createdAt || null;
+          pushAdminNotification("New Student Registered", `${mName} (${mid || "ID"}) registered under ${course}.`, true, registeredAt);
           showToast("🔔 New Registration!", `${mName} (${course}) registered.`, false);
         }
         knownMemberKeys.add(key);
@@ -2463,16 +2483,20 @@
           if (d?.success && Array.isArray(d.notifications) && d.notifications.length) {
             let addedServerAlert = false;
             d.notifications.forEach((srvN) => {
-              const nDate = toIso(srvN.date || new Date());
-              const alreadyTrashed = trashedNotifications.some((x) => x.id === srvN.id);
-              const alreadyActive = adminNotifications.some((x) => x.id === srvN.id);
+              const serverId = String(srvN.id || srvN.notification_id || "");
+              if (serverId && dismissedServerNotificationIds.has(serverId)) return;
+              const rawStamp = srvN.createdAt || srvN.created_at || srvN.timestamp || srvN.date || null;
+              const nDate = rawStamp ? manilaDate(rawStamp) : toIso(new Date());
+              const alreadyTrashed = trashedNotifications.some((x) => x.id === serverId);
+              const alreadyActive = adminNotifications.some((x) => x.id === serverId);
               if (!alreadyTrashed && !alreadyActive) {
                 const entry = {
-                  id: srvN.id,
+                  id: serverId || `SERVER-${Date.now()}`,
                   title: srvN.title || "New Registration",
                   message: srvN.message || "",
-                  time: srvN.time || nowTime(),
+                  time: srvN.time || (rawStamp ? manilaTime(rawStamp) : nowTime()),
                   date: nDate,
+                  createdAt: rawStamp || "",
                   unread: nDate === toIso(new Date())
                 };
                 if (nDate < toIso(new Date())) {
@@ -2703,7 +2727,7 @@
 
     function filterByProg(p) {
       setProgFilter(p);
-      switchTab("enrolled");
+      switchTab("attendance");
     }
 
     function renderFixedCalendar() {
@@ -2923,17 +2947,19 @@
       document.getElementById("navTeaCnt").textContent = teacherLogs.length;
       document.getElementById("navEnrCnt").textContent = members.length;
 
-      document.getElementById("cntITS").textContent = members.filter((m) => m.prog === "ITS").length;
-      document.getElementById("cntHRS").textContent = members.filter((m) => m.prog === "HRS").length;
-      document.getElementById("cntICT").textContent = members.filter((m) => m.prog === "ICT").length;
-      document.getElementById("cntSHS").textContent = members.filter((m) => m.prog === "SHS").length;
+      document.getElementById("cntTECHVOC").textContent = members.filter((m) => String(m.course || "").toUpperCase().includes("TECHVOC")).length;
+      document.getElementById("cntSHS").textContent = members.filter((m) => String(m.course || "").toUpperCase().includes("SHS") || m.prog === "SHS").length;
     }
 
     function renderAttendance(attendance) {
       const q = (document.getElementById("searchBox").value || "").trim().toLowerCase();
+      const memberById = new Map(masterStudents.map((m) => [String(m.id || "").trim().toUpperCase(), m]));
       const rows = attendance.filter((a) => {
         const hay = `${a.name || ""} ${a.member_id || ""} ${a.subject_name || ""} ${a.teacher_name || ""} ${a.status || ""}`.toLowerCase();
-        return !q || hay.includes(q);
+        const member = memberById.get(String(a.member_id || a.student_id || "").trim().toUpperCase());
+        const course = String(member?.course || a.course || a.program || a.section || a.section_name || "").toUpperCase();
+        const programOk = progFilter === "ALL" || (progFilter === "TECHVOC" ? course.includes("TECHVOC") : (course.includes("SHS") || course.includes("SENIOR HIGH")));
+        return programOk && (!q || hay.includes(q));
       });
 
       document.getElementById("attCountLabel").textContent = `Showing ${rows.length} of ${attendance.length} logs (${selectedDate})`;
@@ -3017,14 +3043,14 @@
       const progScoped = members.filter((m) =>
         sectionFilter !== "ALL"
           ? SECTIONS.some((section) => section.id === sectionFilter && memberMatchesSection(m, section))
-          : (progFilter === "ALL" || m.prog === progFilter)
+          : (progFilter === "ALL" || (progFilter === "TECHVOC" ? String(m.course || "").toUpperCase().includes("TECHVOC") : (String(m.course || "").toUpperCase().includes("SHS") || m.prog === "SHS")))
       );
       const regTotal = progScoped.filter((m) => m.registered).length;
       document.getElementById("regSummaryPill").textContent = `${regTotal} / ${progScoped.length} Registered`;
 
       const rows = progScoped.filter((m) => {
-        const isPending = !m.registered && m.enrollmentNotified;
-        const isUnreg = !m.registered && !m.enrollmentNotified;
+        const isPending = !m.registered && (m.registrationSubmitted || m.enrollmentNotified);
+        const isUnreg = !m.registered && !m.registrationSubmitted && !m.enrollmentNotified;
         const rOk =
           regFilter === "ALL" ||
           (regFilter === "REGISTERED" && m.registered) ||
@@ -3041,13 +3067,14 @@
               ? `<button type="button" class="mini-gmail" onclick="openGmailModalForSingle('${m.id}')">✉ Gmail</button>`
               : `<span style="font-size:0.7rem;color:var(--ink-muted);">No Gmail</span>`;
 
-            if (m.registered) {
-              statusBadge = `<span class="badge b-ontime">Registered</span>`;
-              actionHtml = `<span style="font-size:0.72rem;color:var(--card-green-text);font-weight:700;">Verified</span>`;
-            } else if (m.enrollmentNotified) {
-              statusBadge = `<span class="badge b-active">Notified · Pending</span>`;
-              actionHtml = `<button type="button" class="mini-pending" onclick="approvePendingToRegistered('${m.id}')">Pending</button>`;
+            if (m.registered && m.adminVerified) {
+              statusBadge = `<span class="badge b-ontime">Verified</span>`;
+              actionHtml = `<span style="font-size:0.72rem;color:var(--card-green-text);font-weight:700;">Approved</span>`;
+            } else if (m.registrationSubmitted || m.enrollmentNotified) {
+              statusBadge = `<span class="badge b-active">Pending Verification</span>`;
+              actionHtml = `<button type="button" class="mini-pending" onclick="approvePendingToRegistered('${m.id}')">Approve</button>`;
             }
+            actionHtml += ` <button type="button" class="mini-act" style="background:#991b1b;color:#fff;border-color:#fecaca;" onclick="deleteEnrolledStudent('${m.id}')">Delete</button>`;
 
             const notifNote = m.notifiedAt
               ? `<div style="font-size:0.64rem;color:var(--ink-muted);margin-top:2px;">Gmail sent ${m.notifiedAt}</div>`
