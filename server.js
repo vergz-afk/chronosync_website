@@ -37,7 +37,8 @@ const dbConfig = {
     database: process.env.DB_NAME || 'chronosync_db',
     waitForConnections: true,
     connectionLimit: 10,
-    queueLimit: 0
+    queueLimit: 0,
+    dateStrings: true
 };
 
 if (process.env.DB_SSL === 'true') {
@@ -46,78 +47,138 @@ if (process.env.DB_SSL === 'true') {
 
 const db = mysql.createPool(dbConfig);
 
-const adminNotificationsQueue = [];
+// ChronoSync stores operational state in MySQL. The old in-memory notification
+// queue is intentionally removed so notifications survive restarts and devices.
+const dbPromise = db.promise();
 
-function addAdminNotification(title, message) {
-    adminNotificationsQueue.unshift({
-        id: `NTF-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        title,
-        message,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    });
-    if (adminNotificationsQueue.length > 50) {
-        adminNotificationsQueue.length = 50;
+function getPhilippineDateTime() {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Manila',
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+        hourCycle: 'h23'
+    }).formatToParts(new Date()).reduce((acc, part) => {
+        if (part.type !== 'literal') acc[part.type] = part.value;
+        return acc;
+    }, {});
+    const date = `${parts.year}-${parts.month}-${parts.day}`;
+    const time = `${parts.hour}:${parts.minute}:${parts.second}`;
+    return { sql: `${date} ${time}`, date, time, iso: `${date}T${time}+08:00` };
+}
+
+function formatNotification(row) {
+    const createdAt = String(row.created_at || '');
+    const date = createdAt.slice(0, 10);
+    const time24 = createdAt.slice(11, 19);
+    return {
+        id: row.notification_key,
+        title: row.title || '',
+        message: row.message || '',
+        // Keep the legacy `time` field while providing a full PH timestamp.
+        time: time24.slice(0, 5),
+        date,
+        createdAt: date && time24 ? `${date}T${time24}+08:00` : createdAt,
+        isTrashed: Boolean(row.is_trashed),
+        trashedAt: row.trashed_at || null
+    };
+}
+
+function makeNotificationKey() {
+    return `NTF-${Date.now()}-${require('crypto').randomBytes(4).toString('hex')}`;
+}
+
+async function hasColumn(connection, tableName, columnName) {
+    const [rows] = await connection.query(`SHOW COLUMNS FROM \`${tableName}\` LIKE ?`, [columnName]);
+    return rows.length > 0;
+}
+
+async function ensureColumn(connection, tableName, columnName, definition) {
+    if (!(await hasColumn(connection, tableName, columnName))) {
+        await connection.query(`ALTER TABLE \`${tableName}\` ADD COLUMN \`${columnName}\` ${definition}`);
     }
 }
 
-function initExtraTables() {
-    const createTeacherLogs = `
-        CREATE TABLE IF NOT EXISTS teacher_logs (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            log_key VARCHAR(120) UNIQUE,
-            teacher_id VARCHAR(50),
-            teacher_name VARCHAR(120),
-            room VARCHAR(100),
-            subject VARCHAR(120),
-            start_time VARCHAR(30),
-            end_time VARCHAR(30) DEFAULT '',
-            log_date VARCHAR(20),
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    `;
+async function initExtraTables() {
+    const connection = await dbPromise.getConnection();
+    try {
+        await connection.query(`
+            CREATE TABLE IF NOT EXISTS teacher_logs (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                log_key VARCHAR(120) UNIQUE,
+                teacher_id VARCHAR(50),
+                teacher_name VARCHAR(120),
+                room VARCHAR(100),
+                subject VARCHAR(120),
+                start_time VARCHAR(30),
+                end_time VARCHAR(30) DEFAULT '',
+                log_date VARCHAR(20),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        `);
 
-    const createMasterStudents = `
-        CREATE TABLE IF NOT EXISTS master_students (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            student_id VARCHAR(60) UNIQUE,
-            full_name VARCHAR(140),
-            prog VARCHAR(20),
-            course VARCHAR(100),
-            sec VARCHAR(40),
-            email VARCHAR(140),
-            registered TINYINT(1) DEFAULT 0,
-            notified_at VARCHAR(30) DEFAULT '',
-            record_date VARCHAR(20),
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-        )
-    `;
+        await connection.query(`
+            CREATE TABLE IF NOT EXISTS master_students (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                student_id VARCHAR(60) UNIQUE,
+                full_name VARCHAR(140),
+                prog VARCHAR(20),
+                course VARCHAR(100),
+                sec VARCHAR(40),
+                email VARCHAR(140),
+                registered TINYINT(1) DEFAULT 0,
+                notified_at VARCHAR(30) DEFAULT '',
+                record_date VARCHAR(20),
+                approval_status VARCHAR(20) NOT NULL DEFAULT 'NOT_REGISTERED',
+                deleted_at DATETIME(3) NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            )
+        `);
 
-    const createDailyArchives = `
-        CREATE TABLE IF NOT EXISTS daily_archives (
-            archive_date VARCHAR(20) PRIMARY KEY,
-            payload_json LONGTEXT,
-            saved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-        )
-    `;
+        await connection.query(`
+            CREATE TABLE IF NOT EXISTS daily_archives (
+                archive_date VARCHAR(20) PRIMARY KEY,
+                payload_json LONGTEXT,
+                saved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            )
+        `);
 
-    [createTeacherLogs, createMasterStudents, createDailyArchives].forEach((sql) => {
-        db.query(sql, (err) => {
-            if (err) {
-                console.warn('⚠️ Extra table check note:', err.message);
-            }
-        });
-    });
-}
+        await connection.query(`
+            CREATE TABLE IF NOT EXISTS admin_notifications (
+                id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                notification_key VARCHAR(100) NOT NULL UNIQUE,
+                title VARCHAR(180) NOT NULL,
+                message TEXT NOT NULL,
+                created_at DATETIME(3) NOT NULL,
+                is_trashed TINYINT(1) NOT NULL DEFAULT 0,
+                trashed_at DATETIME(3) NULL,
+                INDEX idx_notifications_trash_created (is_trashed, created_at)
+            )
+        `);
 
-db.getConnection((err, connection) => {
-    if (err) {
-        console.error('❌ Database connection failed:', err.stack);
-        return;
+        // Additive migrations preserve the existing members/master_students data.
+        // Existing members are treated as awaiting admin review, never auto-verified.
+        await ensureColumn(connection, 'members', 'approval_status', "VARCHAR(20) NOT NULL DEFAULT 'PENDING'");
+        await ensureColumn(connection, 'members', 'deleted_at', 'DATETIME(3) NULL');
+        await ensureColumn(connection, 'master_students', 'approval_status', "VARCHAR(20) NOT NULL DEFAULT 'NOT_REGISTERED'");
+        await ensureColumn(connection, 'master_students', 'deleted_at', 'DATETIME(3) NULL');
+
+        // Backfill older roster rows. `registered` continues to mean that an
+        // actual registration exists; it is no longer used as approval status.
+        await connection.query(`
+            UPDATE master_students
+            SET approval_status = CASE WHEN registered = 1 THEN 'PENDING' ELSE 'NOT_REGISTERED' END
+            WHERE approval_status IS NULL OR approval_status = ''
+               OR (approval_status = 'NOT_REGISTERED' AND registered = 1)
+        `);
+        await connection.query(`
+            UPDATE members SET approval_status = 'PENDING'
+            WHERE approval_status IS NULL OR approval_status = ''
+        `);
+        console.log('✅ ChronoSync database tables and approval/notification migrations are ready.');
+    } finally {
+        connection.release();
     }
-    console.log(`✅ Connected to MySQL Database (\`${dbConfig.database}\` on ${dbConfig.host})!`);
-    connection.release();
-    initExtraTables();
-});
+}
 
 function getLocalIP() {
     const interfaces = os.networkInterfaces();
@@ -153,8 +214,84 @@ app.get('/admin', (req, res) => {
     res.sendFile(target);
 });
 
-app.get('/api/notifications', (req, res) => {
-    res.json({ success: true, notifications: adminNotificationsQueue });
+// Default view returns active notifications. Use ?view=trash for the Trash Bin
+// or ?view=all to retrieve both groups.
+app.get('/api/notifications', async (req, res) => {
+    try {
+        const view = String(req.query.view || 'active').toLowerCase();
+        let where = 'WHERE is_trashed = 0';
+        if (view === 'trash' || view === 'trashed') where = 'WHERE is_trashed = 1';
+        if (view === 'all') where = '';
+        const [rows] = await dbPromise.query(
+            `SELECT notification_key, title, message, created_at, is_trashed, trashed_at
+             FROM admin_notifications ${where} ORDER BY created_at DESC, id DESC LIMIT 500`
+        );
+        return res.json({ success: true, notifications: rows.map(formatNotification) });
+    } catch (err) {
+        console.error('Error loading notifications:', err);
+        return res.status(500).json({ success: false, error: 'Error loading notifications.' });
+    }
+});
+
+// Move a notification to the persistent Trash Bin (not a hard delete).
+app.post('/api/notifications/:notificationId/trash', requireAuth, async (req, res) => {
+    try {
+        const stamp = getPhilippineDateTime().sql;
+        const [result] = await dbPromise.query(
+            'UPDATE admin_notifications SET is_trashed = 1, trashed_at = ? WHERE notification_key = ?',
+            [stamp, req.params.notificationId]
+        );
+        if (!result.affectedRows) return res.status(404).json({ success: false, error: 'Notification not found.' });
+        return res.json({ success: true, message: 'Notification moved to Trash Bin.' });
+    } catch (err) {
+        console.error('Error moving notification to trash:', err);
+        return res.status(500).json({ success: false, error: 'Could not move notification to Trash Bin.' });
+    }
+});
+
+// Compatibility alias: DELETE also moves a notification to Trash Bin.
+app.delete('/api/notifications/:notificationId', requireAuth, async (req, res) => {
+    try {
+        const stamp = getPhilippineDateTime().sql;
+        const [result] = await dbPromise.query(
+            'UPDATE admin_notifications SET is_trashed = 1, trashed_at = ? WHERE notification_key = ?',
+            [stamp, req.params.notificationId]
+        );
+        if (!result.affectedRows) return res.status(404).json({ success: false, error: 'Notification not found.' });
+        return res.json({ success: true, message: 'Notification moved to Trash Bin.' });
+    } catch (err) {
+        console.error('Error moving notification to trash:', err);
+        return res.status(500).json({ success: false, error: 'Could not move notification to Trash Bin.' });
+    }
+});
+
+app.post('/api/notifications/:notificationId/restore', requireAuth, async (req, res) => {
+    try {
+        const [result] = await dbPromise.query(
+            'UPDATE admin_notifications SET is_trashed = 0, trashed_at = NULL WHERE notification_key = ?',
+            [req.params.notificationId]
+        );
+        if (!result.affectedRows) return res.status(404).json({ success: false, error: 'Notification not found.' });
+        return res.json({ success: true, message: 'Notification restored.' });
+    } catch (err) {
+        console.error('Error restoring notification:', err);
+        return res.status(500).json({ success: false, error: 'Could not restore notification.' });
+    }
+});
+
+// Optional permanent removal from the notification Trash Bin.
+app.delete('/api/notifications/:notificationId/permanent', requireAuth, async (req, res) => {
+    try {
+        const [result] = await dbPromise.query(
+            'DELETE FROM admin_notifications WHERE notification_key = ? AND is_trashed = 1',
+            [req.params.notificationId]
+        );
+        if (!result.affectedRows) return res.status(404).json({ success: false, error: 'Trashed notification not found.' });
+        return res.json({ success: true, message: 'Notification permanently deleted.' });
+    } catch (err) {
+        console.error('Error permanently deleting notification:', err);
+        return res.status(500).json({ success: false, error: 'Could not permanently delete notification.' });
+    }
 });
 
 app.post('/api/login', (req, res) => {
@@ -190,7 +327,8 @@ app.get('/api/status', (req, res) => {
 });
 
 app.get('/api/members', (req, res) => {
-    const query = 'SELECT * FROM members ORDER BY id DESC';
+    const includeDeleted = String(req.query.includeDeleted || '').toLowerCase() === 'true';
+    const query = `SELECT * FROM members ${includeDeleted ? '' : 'WHERE deleted_at IS NULL'} ORDER BY id DESC`;
     db.query(query, (err, results) => {
         if (err) {
             console.error('Error fetching members:', err);
@@ -205,11 +343,138 @@ app.get('/api/members', (req, res) => {
             GuardianName: r.guardian_name || '',
             GuardianContact: r.guardian_contact || '',
             Photo: r.photo || DEFAULT_PHOTO,
-            CreatedAt: r.created_at || ''
+            CreatedAt: r.created_at || '',
+            ApprovalStatus: r.approval_status || 'PENDING',
+            DeletedAt: r.deleted_at || null
         }));
         res.json({ success: true, members });
     });
 });
+
+async function setStudentApproval(studentId, newStatus) {
+    const connection = await dbPromise.getConnection();
+    try {
+        await connection.beginTransaction();
+        const [memberRows] = await connection.query(
+            'SELECT member_id, approval_status, deleted_at FROM members WHERE member_id = ? FOR UPDATE',
+            [studentId]
+        );
+        const [rosterRows] = await connection.query(
+            'SELECT student_id, approval_status, registered, deleted_at FROM master_students WHERE student_id = ? FOR UPDATE',
+            [studentId]
+        );
+        if (!memberRows.length && !rosterRows.length) {
+            await connection.rollback();
+            return { notFound: true };
+        }
+        const isDeleted = memberRows.some(r => r.deleted_at || r.approval_status === 'DELETED') ||
+            rosterRows.some(r => r.deleted_at || r.approval_status === 'DELETED');
+        if (isDeleted) {
+            await connection.rollback();
+            return { deleted: true };
+        }
+        if (!memberRows.length && rosterRows.length &&
+            !['PENDING', 'VERIFIED'].includes(rosterRows[0].approval_status)) {
+            await connection.rollback();
+            return { notPending: true };
+        }
+        if (memberRows.length) {
+            await connection.query(
+                'UPDATE members SET approval_status = ? WHERE member_id = ? AND deleted_at IS NULL',
+                [newStatus, studentId]
+            );
+        }
+        if (rosterRows.length) {
+            await connection.query(
+                'UPDATE master_students SET approval_status = ?, registered = 1 WHERE student_id = ? AND deleted_at IS NULL',
+                [newStatus, studentId]
+            );
+        }
+        await connection.commit();
+        return { success: true };
+    } catch (err) {
+        await connection.rollback();
+        throw err;
+    } finally {
+        connection.release();
+    }
+}
+
+async function markStudentDeleted(studentId) {
+    const connection = await dbPromise.getConnection();
+    try {
+        await connection.beginTransaction();
+        const stamp = getPhilippineDateTime().sql;
+        const [memberResult] = await connection.query(
+            `UPDATE members SET approval_status = 'DELETED', deleted_at = ?
+             WHERE member_id = ? AND deleted_at IS NULL`,
+            [stamp, studentId]
+        );
+        const [rosterResult] = await connection.query(
+            `UPDATE master_students SET approval_status = 'DELETED', deleted_at = ?, registered = 0
+             WHERE student_id = ? AND deleted_at IS NULL`,
+            [stamp, studentId]
+        );
+        if (!memberResult.affectedRows && !rosterResult.affectedRows) {
+            await connection.rollback();
+            return { notFound: true };
+        }
+
+        // Always leave a roster tombstone, even when the student had a members
+        // row but no master_students row yet. A later roster sync will hit this
+        // unique ID and cannot recreate the student as active.
+        await connection.query(`
+            INSERT INTO master_students
+                (student_id, full_name, prog, course, sec, email, registered, notified_at, record_date, approval_status, deleted_at)
+            VALUES (?, NULL, NULL, NULL, NULL, NULL, 0, '', ?, 'DELETED', ?)
+            ON DUPLICATE KEY UPDATE
+                approval_status = 'DELETED',
+                deleted_at = COALESCE(deleted_at, VALUES(deleted_at)),
+                registered = 0
+        `, [studentId, stamp.slice(0, 10), stamp]);
+
+        await connection.commit();
+        return { success: true };
+    } catch (err) {
+        await connection.rollback();
+        throw err;
+    } finally {
+        connection.release();
+    }
+}
+
+async function approveStudentHandler(req, res) {
+    const studentId = String(req.params.studentId || req.params.memberId || '').trim().toUpperCase();
+    if (!studentId) return res.status(400).json({ success: false, error: 'Student ID is required.' });
+    try {
+        const result = await setStudentApproval(studentId, 'VERIFIED');
+        if (result.notFound) return res.status(404).json({ success: false, error: 'Student not found.' });
+        if (result.deleted) return res.status(409).json({ success: false, error: 'A deleted student cannot be approved.' });
+        if (result.notPending) return res.status(409).json({ success: false, error: 'Only registered PENDING students can be approved.' });
+        return res.json({ success: true, message: 'Student approved and marked VERIFIED.', approvalStatus: 'VERIFIED' });
+    } catch (err) {
+        console.error('Error approving student:', err);
+        return res.status(500).json({ success: false, error: 'Could not approve student.' });
+    }
+}
+
+async function deleteStudentHandler(req, res) {
+    const studentId = String(req.params.studentId || req.params.memberId || '').trim().toUpperCase();
+    if (!studentId) return res.status(400).json({ success: false, error: 'Student ID is required.' });
+    try {
+        const result = await markStudentDeleted(studentId);
+        if (result.notFound) return res.status(404).json({ success: false, error: 'Student not found.' });
+        return res.json({ success: true, message: 'Student removed from the active roster and recorded as DELETED.' });
+    } catch (err) {
+        console.error('Error deleting student:', err);
+        return res.status(500).json({ success: false, error: 'Could not delete student.' });
+    }
+}
+
+app.post('/api/members/:memberId/approve', requireAuth, approveStudentHandler);
+app.post('/api/students-guide/:studentId/approve', requireAuth, approveStudentHandler);
+app.delete('/api/members/:memberId', requireAuth, deleteStudentHandler);
+app.delete('/api/students-guide/:studentId', requireAuth, deleteStudentHandler);
 
 app.get('/api/attendance', (req, res) => {
     const query = 'SELECT * FROM attendance ORDER BY id DESC';
@@ -298,9 +563,12 @@ app.post('/api/teacher-logs', (req, res) => {
 });
 
 app.get('/api/students-guide', (req, res) => {
-    db.query('SELECT * FROM master_students ORDER BY id ASC', (err, rows) => {
+    const includeDeleted = String(req.query.includeDeleted || '').toLowerCase() === 'true';
+    const sql = `SELECT * FROM master_students ${includeDeleted ? '' : 'WHERE deleted_at IS NULL'} ORDER BY id ASC`;
+    db.query(sql, (err, rows) => {
         if (err) {
-            return res.json({ success: true, students: [] });
+            console.error('Error loading students guide:', err);
+            return res.status(500).json({ success: false, error: 'Error loading students guide.' });
         }
         res.json({
             success: true,
@@ -312,9 +580,12 @@ app.get('/api/students-guide', (req, res) => {
                 course: r.course,
                 sec: r.sec,
                 email: r.email,
+                // `registered` remains a registration flag, not an approval flag.
                 registered: Boolean(r.registered),
+                approvalStatus: r.approval_status || (r.registered ? 'PENDING' : 'NOT_REGISTERED'),
                 notifiedAt: r.notified_at || '',
-                date: r.record_date || ''
+                date: r.record_date || '',
+                deletedAt: r.deleted_at || null
             }))
         });
     });
@@ -322,10 +593,11 @@ app.get('/api/students-guide', (req, res) => {
 
 app.post('/api/students-guide', (req, res) => {
     const students = Array.isArray(req.body.students) ? req.body.students : [];
-    if (!students.length) {
-        return res.json({ success: true, updated: 0 });
-    }
+    if (!students.length) return res.json({ success: true, updated: 0 });
 
+    // This endpoint synchronizes roster details only. It deliberately ignores
+    // incoming `registered`, `notifiedAt`, `approvalStatus`, and `deletedAt`
+    // fields so a stale browser copy cannot undo admin approval/deletion.
     const sql = `
         INSERT INTO master_students (student_id, full_name, prog, course, sec, email, registered, notified_at, record_date)
         VALUES ?
@@ -335,8 +607,6 @@ app.post('/api/students-guide', (req, res) => {
             course = VALUES(course),
             sec = VALUES(sec),
             email = VALUES(email),
-            registered = VALUES(registered),
-            notified_at = VALUES(notified_at),
             record_date = VALUES(record_date)
     `;
 
@@ -347,21 +617,35 @@ app.post('/api/students-guide', (req, res) => {
         String(s.course || 'Techvoc · ITS').trim(),
         String(s.sec || 'ITS-2A').trim(),
         String(s.email || '').trim(),
-        s.registered ? 1 : 0,
-        String(s.notifiedAt || '').trim(),
-        String(s.date || new Date().toISOString().slice(0, 10)).trim()
+        0,
+        '',
+        String(s.date || getPhilippineDateTime().date).trim()
     ]).filter((v) => v[0] && v[1]);
 
-    if (!values.length) {
-        return res.json({ success: true, updated: 0 });
-    }
-
+    if (!values.length) return res.json({ success: true, updated: 0 });
     db.query(sql, [values], (err) => {
         if (err) {
             console.error('Error syncing master students guide:', err);
             return res.status(500).json({ success: false, error: 'Failed to sync students guide.' });
         }
-        return res.json({ success: true, updated: values.length });
+
+        // If a student registered before their roster row was imported, copy
+        // the authoritative member status into that newly-created roster row.
+        // A DELETED roster tombstone is never overwritten by synchronization.
+        db.query(`
+            UPDATE master_students AS ms
+            INNER JOIN members AS m ON UPPER(ms.student_id) = UPPER(m.member_id)
+            SET ms.registered = 1, ms.approval_status = m.approval_status
+            WHERE ms.deleted_at IS NULL
+              AND ms.approval_status <> 'DELETED'
+              AND m.deleted_at IS NULL
+        `, (syncErr) => {
+            if (syncErr) {
+                console.error('Error reconciling member approval into roster:', syncErr);
+                return res.status(500).json({ success: false, error: 'Roster saved, but registration status reconciliation failed.' });
+            }
+            return res.json({ success: true, updated: values.length });
+        });
     });
 });
 
@@ -401,7 +685,7 @@ app.post('/api/archive', (req, res) => {
     );
 });
 
-app.post('/api/register', (req, res) => {
+app.post('/api/register', async (req, res) => {
     const memberId = String(req.body.memberId || req.body.id || '').trim().toUpperCase();
     const fullName = String(req.body.fullName || req.body.name || '').trim();
     const role = String(req.body.role || 'Student').trim();
@@ -409,41 +693,82 @@ app.post('/api/register', (req, res) => {
     const email = String(req.body.email || '').trim();
     const guardianName = String(req.body.guardianName || '').trim();
     const guardianContact = String(req.body.guardianContact || '').trim();
-    const photo = req.body.photo || DEFAULT_PHOTO;
+    const photo = String(req.body.photo || DEFAULT_PHOTO);
 
     if (!memberId || !fullName || !grade) {
         return res.status(400).json({ success: false, error: 'ID Number, Full Name, and Grade/Department are required.' });
     }
 
-    const checkQuery = 'SELECT * FROM members WHERE member_id = ?';
-    db.query(checkQuery, [memberId], (err, results) => {
-        if (err) {
-            console.error(err);
-            return res.status(500).json({ success: false, error: 'Database error.' });
+    let connection;
+    try {
+        connection = await dbPromise.getConnection();
+        await connection.beginTransaction();
+
+        const [existingMembers] = await connection.query(
+            'SELECT member_id, approval_status FROM members WHERE member_id = ? FOR UPDATE',
+            [memberId]
+        );
+        if (existingMembers.length) {
+            const wasDeleted = existingMembers[0].approval_status === 'DELETED';
+            await connection.rollback();
+            return res.status(wasDeleted ? 410 : 409).json({
+                success: false,
+                error: wasDeleted
+                    ? 'This student ID was previously deleted and cannot be registered again.'
+                    : `ID "${memberId}" is already registered!`
+            });
         }
-        if (results.length > 0) {
+
+        const [rosterRows] = await connection.query(
+            'SELECT approval_status, deleted_at FROM master_students WHERE student_id = ? FOR UPDATE',
+            [memberId]
+        );
+        if (rosterRows.some(r => r.deleted_at || r.approval_status === 'DELETED')) {
+            await connection.rollback();
+            return res.status(410).json({ success: false, error: 'This student ID was deleted from the roster and cannot register again.' });
+        }
+
+        const timestamp = getPhilippineDateTime();
+        await connection.query(`
+            INSERT INTO members
+                (member_id, full_name, role, department_or_course, email, guardian_name, guardian_contact, photo, approval_status, deleted_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', NULL)
+        `, [memberId, fullName, role, grade, email, guardianName, guardianContact, photo]);
+
+        // Synchronize the real registration into the admin roster when the ID
+        // exists there. Do not create fake roster rows for unknown IDs.
+        await connection.query(`
+            UPDATE master_students
+            SET registered = 1, approval_status = 'PENDING', notified_at = ?
+            WHERE student_id = ? AND deleted_at IS NULL
+        `, [timestamp.sql, memberId]);
+
+        await connection.query(`
+            INSERT INTO admin_notifications
+                (notification_key, title, message, created_at, is_trashed)
+            VALUES (?, ?, ?, ?, 0)
+        `, [makeNotificationKey(), 'New Registration', `${fullName} (${memberId}) registered under ${grade}.`, timestamp.sql]);
+
+        await connection.commit();
+        console.log(`[MYSQL REGISTERED - PENDING] ID: ${memberId} | Name: ${fullName} | ${timestamp.sql} (Asia/Manila)`);
+        return res.json({
+            success: true,
+            message: 'Member registered successfully. Waiting for admin approval.',
+            approvalStatus: 'PENDING',
+            registeredAt: timestamp.iso
+        });
+    } catch (err) {
+        if (connection) {
+            try { await connection.rollback(); } catch (rollbackErr) { console.error('Registration rollback error:', rollbackErr); }
+        }
+        console.error('Error saving registration:', err);
+        if (err && err.code === 'ER_DUP_ENTRY') {
             return res.status(409).json({ success: false, error: `ID "${memberId}" is already registered!` });
         }
-
-        const insertQuery = `
-            INSERT INTO members (member_id, full_name, role, department_or_course, email, guardian_name, guardian_contact, photo) 
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `;
-        db.query(insertQuery, [memberId, fullName, role, grade, email, guardianName, guardianContact, photo], (insertErr) => {
-            if (insertErr) {
-                console.error(insertErr);
-                return res.status(500).json({ success: false, error: 'Server error while saving member.' });
-            }
-
-            addAdminNotification(
-                'New Registration',
-                `${fullName} (${memberId}) registered under ${grade}.`
-            );
-
-            console.log(`[MYSQL REGISTERED] ID: ${memberId} | Name: ${fullName}`);
-            res.json({ success: true, message: 'Member registered successfully!' });
-        });
-    });
+        return res.status(500).json({ success: false, error: 'Server error while saving member.' });
+    } finally {
+        if (connection) connection.release();
+    }
 });
 
 app.get('/api/session-summary', (req, res) => {
@@ -533,6 +858,9 @@ app.post('/api/scan', (req, res) => {
     db.query(findQuery, [id], (err, results) => {
         if (!err && results.length > 0) {
             const found = results[0];
+            if (found.deleted_at || found.approval_status === 'DELETED') {
+                return res.status(410).json({ success: false, message: 'This student has been removed from the active roster.' });
+            }
             const gName = found.guardian_name || '';
             const gContact = found.guardian_contact || '';
             studentInfo = {
@@ -752,8 +1080,18 @@ app.get('/api/export', async (req, res) => {
 
 app.use(express.static(path.join(__dirname, 'public')));
 
-app.listen(PORT, '0.0.0.0', () => {
-    console.log(`ChronoSync x GIST Attendance System running on port ${PORT}!`);
-    console.log(`Local:   http://localhost:${PORT}/`);
-    console.log(`Network: http://${getLocalIP()}:${PORT}/`);
-});
+async function startServer() {
+    try {
+        await initExtraTables();
+        app.listen(PORT, '0.0.0.0', () => {
+            console.log(`ChronoSync x GIST Attendance System running on port ${PORT}!`);
+            console.log(`Local:   http://localhost:${PORT}/`);
+            console.log(`Network: http://${getLocalIP()}:${PORT}/`);
+        });
+    } catch (err) {
+        console.error('❌ Database initialization failed. Server was not started:', err);
+        process.exit(1);
+    }
+}
+
+startServer();
