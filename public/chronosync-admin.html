@@ -1390,7 +1390,7 @@
           <span id="notifBadge" class="nav-badge-alert zero">0</span>
         </button>
         <button type="button" class="nav-item" data-tab="teachers" onclick="switchTab('teachers')">
-          <span class="nav-left"><span>🏫</span><span>Teacher Room/Time</span></span>
+          <span class="nav-left"><span>🏫</span><span>Teacher Log History</span></span>
           <span class="nav-count" id="navTeaCnt">0</span>
         </button>
         <button type="button" class="nav-item" data-tab="enrolled" onclick="switchTab('enrolled')">
@@ -1603,41 +1603,21 @@
         <div class="panel">
           <div class="panel-head">
             <div>
-              <div class="panel-title">Teacher Arrival & Out (Room, Subject, Start & End)</div>
-              <div class="panel-sub">Record scan-in start time and scan-out end time when finished</div>
+              <div class="panel-title">Teacher Log History (Room, Subject, Start & End)</div>
+              <div class="panel-sub">Automatically recorded when a teacher scans at the scanner. Faculty Room is the default room.</div>
             </div>
           </div>
-
-          <form class="quick-form" onsubmit="recordTeacherLog(event)">
-            <select id="tIdOrName" class="input" required onchange="updateTeacherAssignmentOptions()">
-              <option value="">Select available teacher</option>
-            </select>
-            <select id="tRoom" class="input" required disabled>
-              <option value="">Select teacher first</option>
-            </select>
-            <select id="tSubject" class="input" required disabled>
-              <option value="">Select teacher first</option>
-            </select>
-            <div style="display:flex;gap:6px;">
-              <select id="tAction" class="input" onchange="updateTeacherLogForm()">
-                <option value="IN">Scan In (Start)</option>
-                <option value="OUT">Scan Out (End)</option>
-              </select>
-              <button id="teacherSaveBtn" type="submit" class="btn btn-primary">Save</button>
-            </div>
-          </form>
-          <div id="teacherStatusMsg" style="font-size:0.76rem;color:var(--ink-muted);margin-bottom:10px;"></div>
 
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
                   <th>Teacher</th>
-                  <th>Start ─── Out (End)</th>
+                  <th>Class Time · Start ─── End</th>
                   <th>Room</th>
                   <th>Subject</th>
+                  <th>Duration</th>
                   <th>Status</th>
-                  <th>Action</th>
                 </tr>
               </thead>
               <tbody id="teacherTableBody"></tbody>
@@ -1704,10 +1684,9 @@
                   <th>Teacher Name & ID</th>
                   <th>Program / Dept</th>
                   <th>Subject / Specialization</th>
-                  <th>Default Room</th>
+                  <th>Assigned Room</th>
                   <th>Availability</th>
                   <th>Gmail</th>
-                  <th>Action</th>
                 </tr>
               </thead>
               <tbody id="facultyTableBody"></tbody>
@@ -1859,13 +1838,14 @@
       const id = String(m.id || "").trim().toUpperCase();
       return role.includes("teacher") || role.includes("faculty") || role.includes("instructor") || id.startsWith("TCH");
     }
+    const DEFAULT_TEACHER_ROOM = "Faculty Room";
     function getTeachers() {
       return masterStudents.filter(isTeacherMember).map((m) => ({
         id: m.id,
         name: m.name,
         prog: m.course || m.prog || "Teacher",
         subject: m.subject || "Not set",
-        room: m.room || "Not set",
+        room: (m.room && String(m.room).trim() && String(m.room).trim().toLowerCase() !== "not set") ? m.room : DEFAULT_TEACHER_ROOM,
         email: m.email || "Not Provided",
         verified: m.adminVerified === true
       }));
@@ -2495,32 +2475,105 @@
       } catch (_) {}
     }
 
+    // Parses "08:15 AM", "8:15 PM", "13:45" or "13:45:10" into minutes since midnight (or null).
+    function parseClockMinutes(value) {
+      const m = String(value || "").trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?$/);
+      if (!m) return null;
+      let h = Number(m[1]);
+      const min = Number(m[2]);
+      const ap = (m[3] || "").toUpperCase();
+      if (ap === "PM" && h < 12) h += 12;
+      if (ap === "AM" && h === 12) h = 0;
+      return h * 60 + min;
+    }
+
+    function formatDuration(startTime, endTime) {
+      const s = parseClockMinutes(startTime);
+      const e = parseClockMinutes(endTime);
+      if (s === null || e === null) return "—";
+      let diff = e - s;
+      if (diff < 0) diff += 24 * 60;
+      const h = Math.floor(diff / 60);
+      const m = diff % 60;
+      return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
+    }
+
+    // Teachers are recorded automatically from the scanner (attendance feed):
+    //   1st scan of the day  -> class starts (room is auto-assigned, default = Faculty Room)
+    //   next scan            -> class ends (scan-out)
+    //   scan of a different subject -> previous class is closed, a new class starts
+    // The history is rebuilt on every sync, so it never creates duplicates.
     function syncTeachersFromAttendance() {
-      const teacherIds = new Set(getTeachers().map((t) => t.id.toLowerCase()));
-      allAttendance.forEach((row) => {
+      const teachersById = new Map(getTeachers().map((t) => [String(t.id).toLowerCase(), t]));
+      const isTeacherRow = (row) => {
         const mid = String(row.member_id || "");
-        const isTeacher =
-          teacherIds.has(mid.toLowerCase()) ||
+        return teachersById.has(mid.toLowerCase()) ||
           String(row.role || "").toLowerCase().includes("teacher") ||
           mid.toUpperCase().startsWith("TCH");
+      };
 
-        if (!isTeacher) return;
-        const rowDate = toIso(row.scan_date);
-        const key = `${mid}__${rowDate}__${row.subject_name || ""}`;
-        if (!allTeacherLogs.some((t) => t._key === key)) {
-          allTeacherLogs.unshift({
-            _key: key,
-            id: `TL-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            teacherId: mid || "-",
-            teacherName: row.name || "Teacher",
-            room: row.room_name || row.room || "Assigned Room",
-            subject: row.subject_name || "Subject",
-            startTime: row.scan_time || nowTime(),
-            endTime: "",
-            date: rowDate
-          });
+      const scans = allAttendance
+        .filter(isTeacherRow)
+        .map((row, i) => ({ row, i, date: toIso(row.scan_date), mins: parseClockMinutes(row.scan_time) }))
+        .sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0) || ((x.mins ?? 0) - (y.mins ?? 0)) || (x.i - y.i));
+
+      const autoLogs = [];
+      const openByTeacher = new Map();
+      const OUT_RE = /(^|[^A-Z])(OUT|TIME[_ -]?OUT|SCAN[_ -]?OUT|CHECK[_ -]?OUT)([^A-Z]|$)/;
+
+      scans.forEach(({ row, date }, idx) => {
+        const mid = String(row.member_id || "-");
+        const teacher = teachersById.get(mid.toLowerCase());
+        const time = row.scan_time || "";
+        const mapKey = `${mid.toLowerCase()}__${date}`;
+        const open = openByTeacher.get(mapKey);
+        const marker = String(row.action || row.scan_type || row.type || row.direction || row.log_type || "").toUpperCase();
+        const room = row.room_name || row.room || (teacher ? teacher.room : "") || DEFAULT_TEACHER_ROOM;
+        const subjectRaw = row.subject_name || row.subject || (teacher && teacher.subject !== "Not set" ? teacher.subject : "") || "";
+        const startNew = () => {
+          const log = {
+            _auto: true,
+            id: `TL-AUTO-${mid}-${date}-${idx}`,
+            teacherId: mid,
+            teacherName: row.name || row.teacher_name || (teacher ? teacher.name : "Teacher"),
+            room,
+            subject: subjectRaw || "—",
+            startTime: time || nowTime(),
+            endTime: row.time_out || row.end_time || "",
+            date
+          };
+          autoLogs.push(log);
+          openByTeacher.set(mapKey, log);
+        };
+
+        if (OUT_RE.test(marker)) {
+          if (open && !open.endTime) open.endTime = time || nowTime();
+          return;
+        }
+        if (!open || open.endTime) { startNew(); return; }
+        const sameSubject = !subjectRaw || open.subject === "—" || open.subject === subjectRaw;
+        if (!sameSubject) {
+          open.endTime = time || nowTime();
+          startNew();
+        } else if (time && time !== open.startTime) {
+          open.endTime = time;
         }
       });
+
+      // Keep logs that came from the server; replace only the auto-generated ones.
+      const kept = allTeacherLogs.filter((l) => !l._auto);
+      autoLogs.forEach((log) => {
+        const existing = kept.find((l) =>
+          String(l.teacherId || "").toLowerCase() === log.teacherId.toLowerCase() &&
+          toIso(l.date) === log.date && l.startTime === log.startTime);
+        if (existing) {
+          if (!existing.endTime && log.endTime) existing.endTime = log.endTime;
+          if (!existing.room || existing.room === "Assigned Room") existing.room = log.room;
+        } else {
+          kept.push(log);
+        }
+      });
+      allTeacherLogs = kept;
       saveTeacherCache();
     }
 
@@ -2662,7 +2715,6 @@
       loadMasterStudents();
       loadTeacherCache();
       loadNotifications();
-      populateTeacherDatalist();
       renderNotifications();
       document.getElementById("loginView").classList.add("hidden");
       document.getElementById("adminShell").classList.add("active");
@@ -2678,76 +2730,10 @@
         .sort((a, b) => String(b.startTime || "").localeCompare(String(a.startTime || "")))[0] || null;
     }
 
-    function setSelectOptions(select, values, placeholder) {
-      const unique = [...new Set(values.filter(Boolean))];
-      select.innerHTML = `<option value="">${placeholder}</option>` + unique.map((value) =>
-        `<option value="${String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")}">${String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</option>`
-      ).join("");
-      select.disabled = unique.length === 0;
-    }
 
-    function populateTeacherDatalist() {
-      updateTeacherLogForm();
-    }
 
-    function updateTeacherLogForm() {
-      const action = document.getElementById("tAction").value;
-      const teacherSelect = document.getElementById("tIdOrName");
-      const roomSelect = document.getElementById("tRoom");
-      const subjectSelect = document.getElementById("tSubject");
-      const previous = teacherSelect.value;
-      const activeLogs = allTeacherLogs.filter((log) => toIso(log.date) === toIso(selectedDate) && !log.endTime);
-      let choices;
-      if (action === "OUT") {
-        const activeIds = new Set(activeLogs.map((log) => String(log.teacherId || "").toLowerCase()));
-        choices = getTeachers().filter((teacher) => activeIds.has(teacher.id.toLowerCase()));
-      } else {
-        const activeIds = new Set(activeLogs.map((log) => String(log.teacherId || "").toLowerCase()));
-        choices = getTeachers().filter((teacher) => !activeIds.has(teacher.id.toLowerCase()));
-      }
-      teacherSelect.innerHTML = `<option value="">${action === "OUT" ? "Select teacher currently in a room" : "Select available teacher"}</option>` +
-        choices.map((teacher) => `<option value="${teacher.id}">${teacher.name} · ${teacher.id}</option>`).join("");
-      teacherSelect.disabled = choices.length === 0;
-      if (choices.some((teacher) => teacher.id === previous)) teacherSelect.value = previous;
-      else teacherSelect.value = "";
-      updateTeacherAssignmentOptions();
-      const saveBtn = document.getElementById("teacherSaveBtn");
-      if (saveBtn) saveBtn.disabled = choices.length === 0;
-      const msg = document.getElementById("teacherStatusMsg");
-      if (msg && !choices.length) msg.textContent = action === "OUT"
-        ? "No teacher is currently logged in to a room for this date."
-        : "All registered teachers are currently assigned to a room.";
-      else if (msg && (msg.textContent.startsWith("No teacher is currently") || msg.textContent.startsWith("All registered teachers"))) msg.textContent = "";
-    }
 
-    function updateTeacherAssignmentOptions() {
-      const teacherId = document.getElementById("tIdOrName").value;
-      const action = document.getElementById("tAction").value;
-      const roomSelect = document.getElementById("tRoom");
-      const subjectSelect = document.getElementById("tSubject");
-      let room = "", subject = "";
-      if (action === "OUT") {
-        const active = getOpenTeacherSession(teacherId);
-        if (active) { room = active.room || ""; subject = active.subject || ""; }
-      } else {
-        const teacher = getTeachers().find((item) => item.id === teacherId);
-        if (teacher) { room = teacher.room; subject = teacher.subject; }
-      }
-      setSelectOptions(roomSelect, room ? [room] : [], "Select registered room");
-      setSelectOptions(subjectSelect, subject ? [subject] : [], "Select registered subject");
-      if (room) roomSelect.value = room;
-      if (subject) subjectSelect.value = subject;
-    }
 
-    function quickStartTeacherRoom(teacherId) {
-      const active = getOpenTeacherSession(teacherId);
-      if (active) return;
-      switchTab("teachers");
-      document.getElementById("tAction").value = "IN";
-      updateTeacherLogForm();
-      document.getElementById("tIdOrName").value = teacherId;
-      updateTeacherAssignmentOptions();
-    }
 
     function switchTab(tab) {
       document.querySelectorAll(".nav-item[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
@@ -2756,7 +2742,7 @@
         home: "Home Dashboard",
         attendance: "Attendance",
         notifications: "Notifications & Trash Bin",
-        teachers: "Teacher Room & Time",
+        teachers: "Teacher Log History",
         enrolled: "Master Enrolled Roster",
         faculty: "Teachers Directory",
         sections: "Sections"
@@ -2772,7 +2758,6 @@
         saveNotifications();
         renderNotifications();
       }
-      if (tab === "teachers") updateTeacherLogForm();
     }
 
     function openRegistrationRoster(filter) {
@@ -2904,110 +2889,8 @@
       renderAll();
     }
 
-    async function postTeacherAction(payload) {
-      try {
-        const response = await fetch("/api/teacher-logs", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-        if (!response.ok) throw new Error(`Server returned ${response.status}`);
-        return true;
-      } catch (error) {
-        console.warn("Teacher log sync failed:", error);
-        return false;
-      }
-    }
 
-    async function recordTeacherLog(e) {
-      e.preventDefault();
-      const teacherId = document.getElementById("tIdOrName").value;
-      const roomSelect = document.getElementById("tRoom");
-      const subjectSelect = document.getElementById("tSubject");
-      const action = document.getElementById("tAction").value;
-      const msgEl = document.getElementById("teacherStatusMsg");
-      const teacher = getTeachers().find((item) => item.id === teacherId);
-      if (!teacher) {
-        msgEl.textContent = "Please select a registered teacher from the list.";
-        return;
-      }
-      const stamp = nowTime();
-      const activeSession = getOpenTeacherSession(teacherId);
 
-      if (action === "IN") {
-        if (activeSession) {
-          msgEl.textContent = `${teacher.name} is already logged in to ${activeSession.room || "a room"}. Scan out first.`;
-          updateTeacherLogForm();
-          return;
-        }
-        const room = roomSelect.value;
-        const subject = subjectSelect.value;
-        if (!room || !subject) {
-          msgEl.textContent = "Choose the teacher's registered room and subject before scanning in.";
-          return;
-        }
-        const entry = {
-          id: `TL-${Date.now()}`,
-          teacherId: teacher.id,
-          teacherName: teacher.name,
-          room,
-          subject,
-          startTime: stamp,
-          endTime: "",
-          date: selectedDate
-        };
-        allTeacherLogs.unshift(entry);
-        saveTeacherCache();
-        saveTodaySnapshotToArchive();
-        const synced = await postTeacherAction({
-          teacher_id: teacher.id, teacher_name: teacher.name, room, subject,
-          action: "IN", time: stamp, date: selectedDate
-        });
-        msgEl.textContent = `Scan-In recorded for ${teacher.name} · ${room} · ${subject} at ${stamp}.${synced ? "" : " Saved locally; server sync will retry on refresh."}`;
-      } else {
-        if (!activeSession) {
-          msgEl.textContent = "This teacher has no active room session to scan out.";
-          updateTeacherLogForm();
-          return;
-        }
-        activeSession.endTime = stamp;
-        saveTeacherCache();
-        saveTodaySnapshotToArchive();
-        const synced = await postTeacherAction({
-          teacher_id: teacher.id, teacher_name: activeSession.teacherName || teacher.name,
-          room: activeSession.room || roomSelect.value,
-          subject: activeSession.subject || subjectSelect.value,
-          action: "OUT", time: stamp, date: selectedDate
-        });
-        msgEl.textContent = `Scan-Out completed for ${teacher.name} at ${stamp}. The teacher is available again.${synced ? "" : " Saved locally; server sync will retry on refresh."}`;
-      }
-
-      document.getElementById("tIdOrName").value = "";
-      updateTeacherLogForm();
-      renderAll();
-    }
-
-    async function finishTeacherSession(id) {
-      const row = allTeacherLogs.find((item) => item.id === id && !item.endTime && toIso(item.date) === toIso(selectedDate));
-      if (!row) return;
-      const stamp = nowTime();
-      row.endTime = stamp;
-      saveTeacherCache();
-      saveTodaySnapshotToArchive();
-      const synced = await postTeacherAction({
-        teacher_id: row.teacherId,
-        teacher_name: row.teacherName,
-        room: row.room,
-        subject: row.subject,
-        action: "OUT",
-        time: stamp,
-        date: selectedDate
-      });
-      const msgEl = document.getElementById("teacherStatusMsg");
-      if (msgEl) msgEl.textContent = `${row.teacherName} has scanned out and is available again.${synced ? "" : " Local update saved; server sync failed."}`;
-      updateTeacherLogForm();
-      renderAll();
-    }
 
     function updateStats(dayData) {
       const { members, attendance, teacherLogs } = dayData;
@@ -3078,10 +2961,12 @@
 
     function renderTeachers(teacherLogs) {
       const q = (document.getElementById("searchBox").value || "").trim().toLowerCase();
-      const rows = teacherLogs.filter((t) => {
-        const hay = `${t.teacherName || ""} ${t.teacherId || ""} ${t.room || ""} ${t.subject || ""}`.toLowerCase();
-        return !q || hay.includes(q);
-      });
+      const rows = teacherLogs
+        .filter((t) => {
+          const hay = `${t.teacherName || ""} ${t.teacherId || ""} ${t.room || ""} ${t.subject || ""}`.toLowerCase();
+          return !q || hay.includes(q);
+        })
+        .sort((a, b) => (parseClockMinutes(b.startTime) ?? 0) - (parseClockMinutes(a.startTime) ?? 0));
 
       document.getElementById("teacherTableBody").innerHTML = rows.length
         ? rows.map((t) => {
@@ -3101,21 +2986,17 @@
                   <div class="time-span">
                     <span class="time-in">${t.startTime || "--:--"}</span>
                     <span class="span-line"></span>
-                    <span class="time-out">${t.endTime || "Active"}</span>
+                    <span class="time-out">${t.endTime || "Ongoing"}</span>
                   </div>
                 </td>
-                <td>${t.room || "—"}</td>
+                <td>${t.room || DEFAULT_TEACHER_ROOM}</td>
                 <td>${t.subject || "—"}</td>
+                <td style="font-family:var(--font-mono);font-size:0.76rem;">${done ? formatDuration(t.startTime, t.endTime) : "—"}</td>
                 <td><span class="badge ${done ? "b-ontime" : "b-active"}">${done ? "Completed" : "In Room"}</span></td>
-                <td>
-                  ${done
-                    ? `<span style="font-size:0.72rem;color:var(--ink-muted);">Done</span>`
-                    : `<button type="button" class="mini-act" onclick="finishTeacherSession('${t.id}')">Scan Out</button>`}
-                </td>
               </tr>
             `;
           }).join("")
-        : `<tr><td colspan="6" style="text-align:center;color:var(--ink-muted);padding:18px;">No teacher arrival/out logs for ${selectedDate}.</td></tr>`;
+        : `<tr><td colspan="6" style="text-align:center;color:var(--ink-muted);padding:18px;">No teacher scans recorded for ${selectedDate}.</td></tr>`;
     }
 
     function renderEnrolled(members) {
@@ -3209,15 +3090,10 @@
           <td><span class="badge b-ontime">${teacher.prog}</span></td>
           <td>${teacher.subject}</td>
           <td>${teacher.room}</td>
-          <td><span class="badge ${active ? "b-active" : "b-ontime"}">${active ? `In Room · ${active.room || "Assigned"}` : "Available"}</span></td>
+          <td><span class="badge ${active ? "b-active" : "b-ontime"}">${active ? `In Room · ${active.room || DEFAULT_TEACHER_ROOM}` : "Available"}</span></td>
           <td style="font-size:0.74rem;color:var(--ink-muted);">${teacher.email}</td>
-          <td>
-            ${active
-              ? `<button type="button" class="mini-act" disabled title="Teacher is already assigned to a room" style="opacity:.45;cursor:not-allowed;">In Room</button>`
-              : `<button type="button" class="mini-act" onclick="quickStartTeacherRoom('${teacher.id}')">Log Room</button>`}
-          </td>
         </tr>`;
-      }).join("") || `<tr><td colspan="7" style="text-align:center;color:var(--ink-muted);padding:18px;">No registered teachers match the search.</td></tr>`;
+      }).join("") || `<tr><td colspan="6" style="text-align:center;color:var(--ink-muted);padding:18px;">No registered teachers match the search.</td></tr>`;
     }
 
     let sectionCategoryState = {
@@ -3395,7 +3271,6 @@
       renderTeachers(dayData.teacherLogs);
       renderEnrolled(dayData.members);
       renderFaculty();
-      updateTeacherLogForm();
       renderSections(dayData.members);
       renderNotifications();
     }
