@@ -9,8 +9,8 @@ const ExcelJS = require('exceljs');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const ADMIN_USER = process.env.ADMIN_USER || 'admin';
-const ADMIN_PASS = process.env.ADMIN_PASS || 'chronosync2026';
+const ADMIN_USER = process.env.ADMIN_USER || 'admin@chronosync.gist';
+const ADMIN_PASS = process.env.ADMIN_PASS || 'ChronoSync@2026';
 const DEFAULT_PHOTO = 'https://via.placeholder.com/150';
 
 app.set('trust proxy', 1);

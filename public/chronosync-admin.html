@@ -1809,6 +1809,7 @@
     const NOTIF_TRASH_KEY = "chronosync_admin_notif_trash_v1";
     const NOTIF_DISMISSED_KEY = "chronosync_admin_notif_dismissed_v1";
     const DELETED_STUDENTS_KEY = "chronosync_admin_deleted_students_v1";
+    const VERIFIED_IDS_KEY = "chronosync_admin_verified_ids_v1";
 
     // One-time clean start for this browser profile. This clears old local admin records,
     // but intentionally does not delete anything from a connected server/database.
@@ -1853,7 +1854,22 @@
     }
 
     // Fresh installation: no sample faculty records are preloaded.
-    const SAMPLE_TEACHERS = [];
+    function isTeacherMember(m) {
+      const role = String(m.role || "").toLowerCase();
+      const id = String(m.id || "").trim().toUpperCase();
+      return role.includes("teacher") || role.includes("faculty") || role.includes("instructor") || id.startsWith("TCH");
+    }
+    function getTeachers() {
+      return masterStudents.filter(isTeacherMember).map((m) => ({
+        id: m.id,
+        name: m.name,
+        prog: m.course || m.prog || "Teacher",
+        subject: m.subject || "Not set",
+        room: m.room || "Not set",
+        email: m.email || "Not Provided",
+        verified: m.adminVerified === true
+      }));
+    }
 
     // Fresh installation: start with an empty master roster (no demo students).
     function buildInitial30StudentsPerProgram() {
@@ -2027,6 +2043,42 @@
     function readIdSet(key) { try { return new Set(JSON.parse(localStorage.getItem(key)||"[]").map(String)); } catch (_) { return new Set(); } }
     let dismissedServerNotificationIds = readIdSet(NOTIF_DISMISSED_KEY);
     let deletedStudentIds = readIdSet(DELETED_STUDENTS_KEY);
+    let verifiedStudentIds = readIdSet(VERIFIED_IDS_KEY);
+    const normId = (v) => String(v || "").trim().toUpperCase();
+    const isVerifiedId = (id) => verifiedStudentIds.has(normId(id));
+    function markVerified(id) {
+      const k = normId(id);
+      if (!k || verifiedStudentIds.has(k)) return false;
+      verifiedStudentIds.add(k);
+      persistIdSet(VERIFIED_IDS_KEY, verifiedStudentIds);
+      return true;
+    }
+    function apiSaysVerified(m) {
+      const truthy = (v) => v === true || v === 1 || ["1", "true", "yes"].includes(String(v).toLowerCase());
+      if ([m.AdminVerified, m.admin_verified, m.adminVerified, m.Verified, m.verified, m.Approved, m.approved, m.IsVerified, m.is_verified].some(truthy)) return true;
+      return ["verified", "approved"].includes(String(m.Status || m.status || m.RegistrationStatus || m.registration_status || "").toLowerCase());
+    }
+    function unmarkVerified(id) {
+      const k = normId(id);
+      if (!k || !verifiedStudentIds.has(k)) return;
+      verifiedStudentIds.delete(k);
+      persistIdSet(VERIFIED_IDS_KEY, verifiedStudentIds);
+    }
+    async function serverLogin(username, password) {
+      try {
+        const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password }) });
+        return r.ok;
+      } catch (_) { return false; }
+    }
+    async function adminApi(url, method) {
+      try {
+        const r = await fetch(url, { method });
+        let data = {};
+        try { data = await r.json(); } catch (_) {}
+        if (r.status === 401) { alert("Your admin session expired. Please log in again."); logout(); }
+        return { ok: r.ok, status: r.status, data };
+      } catch (_) { return { ok: false, status: 0, data: {} }; }
+    }
     function persistIdSet(key,set) { try { localStorage.setItem(key,JSON.stringify([...set])); } catch (_) {} }
     function pushAdminNotification(title, message, unread = true, createdAt = null) {
       autoMoveEndedDayNotifications();
@@ -2204,7 +2256,7 @@
         const saved = JSON.parse(localStorage.getItem(MASTER_STUDENTS_KEY) || "null");
         if (Array.isArray(saved)) {
           masterStudents = saved.map((student) => {
-            const verified = student.adminVerified === true;
+            const verified = student.adminVerified === true || isVerifiedId(student.id);
             const submitted = Boolean(student.registrationSubmitted || student.registered || student.enrollmentNotified);
             return {...student, registered:verified, adminVerified:verified, registrationSubmitted:submitted, enrollmentNotified:!verified && submitted};
           }).filter((student) => !deletedStudentIds.has(String(student.id || "").trim().toUpperCase()));
@@ -2216,6 +2268,7 @@
     }
 
     function saveMasterStudents() {
+      masterStudents.forEach((st) => { if (isVerifiedId(st.id)) { st.adminVerified = true; st.registered = true; st.enrollmentNotified = false; } });
       try {
         localStorage.setItem(MASTER_STUDENTS_KEY, JSON.stringify(masterStudents));
       } catch (_) {}
@@ -2227,9 +2280,15 @@
     }
 
     // Registration remains pending until an administrator explicitly approves it.
-    function approvePendingToRegistered(id) {
+    async function approvePendingToRegistered(id) {
       const st = masterStudents.find((s) => s.id === id);
       if (!st) return;
+      const res = await adminApi(`/api/students-guide/${encodeURIComponent(String(id).trim().toUpperCase())}/approve`, "POST");
+      if (!res.ok) {
+        if (res.status !== 401) alert(res.data?.error || "Could not approve. Please check the server connection and try again.");
+        return;
+      }
+      markVerified(st.id);
       st.adminVerified = true;
       st.registrationSubmitted = true;
       st.registered = true;
@@ -2239,9 +2298,15 @@
       renderAll();
     }
 
-    function deleteEnrolledStudent(id) {
+    async function deleteEnrolledStudent(id) {
       const st = masterStudents.find((s) => String(s.id) === String(id));
       if (!st || !confirm(`Permanently remove ${st.name} (${st.id}) from this admin roster?`)) return;
+      const del = await adminApi(`/api/students-guide/${encodeURIComponent(String(st.id).trim().toUpperCase())}`, "DELETE");
+      if (!del.ok && del.status !== 404) {
+        if (del.status !== 401) alert(del.data?.error || "Could not delete. Please check the server connection and try again.");
+        return;
+      }
+      unmarkVerified(st.id);
       deletedStudentIds.add(String(st.id).trim().toUpperCase());
       persistIdSet(DELETED_STUDENTS_KEY, deletedStudentIds);
       masterStudents = masterStudents.filter((item) => String(item.id) !== String(id));
@@ -2260,6 +2325,14 @@
         const mEmail = String(m.Gmail || m.gmail || m.Email || m.email || "").trim().toLowerCase();
         const key = `${mid}::${mName.toLowerCase()}`;
         if (mid && deletedStudentIds.has(mid)) { knownMemberKeys.add(key); return; }
+        const srvStatus = String(m.ApprovalStatus || m.approvalStatus || m.approval_status || "").trim().toUpperCase();
+        if (srvStatus === "DELETED") { knownMemberKeys.add(key); return; }
+        if (mid && srvStatus === "VERIFIED") markVerified(mid);
+        else if (mid && srvStatus) unmarkVerified(mid);
+        else if (mid && apiSaysVerified(m)) markVerified(mid);
+        const isVer = mid ? isVerifiedId(mid) : false;
+        const mSubject = String(m.Subject || m.subject || m.SubjectName || m.subject_name || "").trim();
+        const mRoom = String(m.Room || m.room || m.RoomName || m.room_name || "").trim();
 
         // Prefer the unique Member ID. Use name matching only for legacy API rows without an ID.
         const idx = mid
@@ -2267,6 +2340,10 @@
           : masterStudents.findIndex((s) => mName && String(s.name || "").trim().toLowerCase() === mName.toLowerCase());
 
         if (idx >= 0) {
+          if (srvStatus) masterStudents[idx].adminVerified = isVer;
+          else if (isVer) masterStudents[idx].adminVerified = true;
+          if (mSubject) masterStudents[idx].subject = mSubject;
+          if (mRoom) masterStudents[idx].room = mRoom;
           masterStudents[idx].registrationSubmitted = true;
           masterStudents[idx].registered = Boolean(masterStudents[idx].adminVerified);
           masterStudents[idx].enrollmentNotified = !masterStudents[idx].adminVerified;
@@ -2284,10 +2361,12 @@
             course,
             sec: "",
             email: mEmail,
-            registered: false,
-            adminVerified: false,
+            subject: mSubject,
+            room: mRoom,
+            registered: isVer,
+            adminVerified: isVer,
             registrationSubmitted: true,
-            enrollmentNotified: true,
+            enrollmentNotified: !isVer,
             notifiedAt: "",
             date: manilaDate(m.CreatedAt || m.created_at || m.createdAt),
             createdAt: m.CreatedAt || m.created_at || m.createdAt || ""
@@ -2417,7 +2496,7 @@
     }
 
     function syncTeachersFromAttendance() {
-      const teacherIds = new Set(SAMPLE_TEACHERS.map((t) => t.id.toLowerCase()));
+      const teacherIds = new Set(getTeachers().map((t) => t.id.toLowerCase()));
       allAttendance.forEach((row) => {
         const mid = String(row.member_id || "");
         const isTeacher =
@@ -2554,12 +2633,13 @@
         : '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle>';
     }
 
-    function handleLogin(e) {
+    async function handleLogin(e) {
       e.preventDefault();
       unlockAudio();
       const em = document.getElementById("loginEmail").value.trim().toLowerCase();
       const pw = document.getElementById("loginPass").value;
       if (em === AUTH.email && pw === AUTH.pass) {
+        await serverLogin(em, pw);
         sessionStorage.setItem("cs_admin_ok", "1");
         enterApp();
       } else {
@@ -2620,10 +2700,10 @@
       let choices;
       if (action === "OUT") {
         const activeIds = new Set(activeLogs.map((log) => String(log.teacherId || "").toLowerCase()));
-        choices = SAMPLE_TEACHERS.filter((teacher) => activeIds.has(teacher.id.toLowerCase()));
+        choices = getTeachers().filter((teacher) => activeIds.has(teacher.id.toLowerCase()));
       } else {
         const activeIds = new Set(activeLogs.map((log) => String(log.teacherId || "").toLowerCase()));
-        choices = SAMPLE_TEACHERS.filter((teacher) => !activeIds.has(teacher.id.toLowerCase()));
+        choices = getTeachers().filter((teacher) => !activeIds.has(teacher.id.toLowerCase()));
       }
       teacherSelect.innerHTML = `<option value="">${action === "OUT" ? "Select teacher currently in a room" : "Select available teacher"}</option>` +
         choices.map((teacher) => `<option value="${teacher.id}">${teacher.name} · ${teacher.id}</option>`).join("");
@@ -2650,7 +2730,7 @@
         const active = getOpenTeacherSession(teacherId);
         if (active) { room = active.room || ""; subject = active.subject || ""; }
       } else {
-        const teacher = SAMPLE_TEACHERS.find((item) => item.id === teacherId);
+        const teacher = getTeachers().find((item) => item.id === teacherId);
         if (teacher) { room = teacher.room; subject = teacher.subject; }
       }
       setSelectOptions(roomSelect, room ? [room] : [], "Select registered room");
@@ -2846,7 +2926,7 @@
       const subjectSelect = document.getElementById("tSubject");
       const action = document.getElementById("tAction").value;
       const msgEl = document.getElementById("teacherStatusMsg");
-      const teacher = SAMPLE_TEACHERS.find((item) => item.id === teacherId);
+      const teacher = getTeachers().find((item) => item.id === teacherId);
       if (!teacher) {
         msgEl.textContent = "Please select a registered teacher from the list.";
         return;
@@ -3108,7 +3188,7 @@
     function renderFaculty() {
       const q = (document.getElementById("searchBox").value || "").trim().toLowerCase();
       // The directory is a master teacher list: do not hide teachers when a program filter is selected.
-      const rows = SAMPLE_TEACHERS.filter((teacher) => {
+      const rows = getTeachers().filter((teacher) => {
         const hay = `${teacher.name} ${teacher.id} ${teacher.prog} ${teacher.subject} ${teacher.room} ${teacher.email}`.toLowerCase();
         return !q || hay.includes(q);
       });
@@ -3122,7 +3202,7 @@
               <span class="p-avatar">${initials(teacher.name)}</span>
               <div>
                 <div>${teacher.name}</div>
-                <div style="font-size:0.68rem;color:var(--ink-muted);font-family:var(--font-mono);">${teacher.id}</div>
+                <div style="font-size:0.68rem;color:var(--ink-muted);font-family:var(--font-mono);">${teacher.id} ${teacher.verified ? "" : '<span class="badge b-active">Pending</span>'}</div>
               </div>
             </div>
           </td>
