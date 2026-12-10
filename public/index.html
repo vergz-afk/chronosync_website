@@ -647,7 +647,7 @@
             opacity: 0;
             visibility: hidden;
             pointer-events: none;
-            transition: opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.2s ease;
+            transition: opacity 0.16s ease-out, visibility 0.16s ease-out;
         }
 
         .modal-backdrop.active {
@@ -665,8 +665,9 @@
             padding: 18px;
             text-align: center;
             box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
-            transform: translateY(10px) scale(0.98);
-            transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+            transform: translateY(6px) scale(0.99);
+            transition: transform 0.16s ease-out;
+            will-change: transform, opacity;
         }
 
         .modal-backdrop.active .modal-box {
@@ -1015,11 +1016,11 @@
     <script>
         const DEFAULT_AVATAR = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150' viewBox='0 0 150 150'%3E%3Crect width='150' height='150' fill='%23e2e8f0'/%3E%3Ccircle cx='75' cy='58' r='26' fill='%23059669' opacity='0.65'/%3E%3Cpath d='M28 134c4-24 24-38 47-38s43 14 47 38' fill='%23059669' opacity='0.65'/%3E%3C/svg%3E";
         const GRACE_PERIOD_MS = 15 * 60 * 1000;
-        const FACE_SCAN_WINDOW_MS = 3000;   // At least 3.0s active face scan & status feedback
+        const FACE_SCAN_WINDOW_MS = 3000;   // Full 3.0s active face scanning window
         const NEXT_TRANSITION_MS = 3000;    // Smooth 3.0s live transition to next student
         const FACE_MATCH_THRESHOLD = 0.54;
         const FAST_DETECTOR_OPTIONS = () => new faceapi.TinyFaceDetectorOptions({
-            inputSize: 160,
+            inputSize: 128,
             scoreThreshold: 0.42
         });
 
@@ -1063,9 +1064,10 @@
         let faceUiIntervalId = null;
         let faceBusy = false;
 
+        // Pre-allocated small canvas so frame capture never stalls or bloats memory
         const fastFaceCanvas = document.createElement('canvas');
-        fastFaceCanvas.width = 240;
-        fastFaceCanvas.height = 180;
+        fastFaceCanvas.width = 160;
+        fastFaceCanvas.height = 120;
         const fastFaceCtx = fastFaceCanvas.getContext('2d', { willReadFrequently: false });
 
         let sessionRecords = {
@@ -1173,11 +1175,11 @@
         async function warmUpNeuralEngine() {
             try {
                 const warmCanvas = document.createElement('canvas');
-                warmCanvas.width = 160;
-                warmCanvas.height = 160;
+                warmCanvas.width = 128;
+                warmCanvas.height = 128;
                 const wctx = warmCanvas.getContext('2d');
                 wctx.fillStyle = '#111111';
-                wctx.fillRect(0, 0, 160, 160);
+                wctx.fillRect(0, 0, 128, 128);
                 await faceapi
                     .detectSingleFace(warmCanvas, FAST_DETECTOR_OPTIONS())
                     .withFaceLandmarks(true)
@@ -1220,10 +1222,11 @@
         async function precomputeDescriptorsInBackground(membersList) {
             if (!modelsReady || !Array.isArray(membersList)) return;
             for (const m of membersList) {
+                if (isVerifyingFace || isHoldingNextScan) break;
                 if (m.faceDescriptor || !m.photo || m.photo.startsWith('data:image/svg+xml')) continue;
                 try {
                     await getReferenceDescriptor(m);
-                    await new Promise(r => setTimeout(r, 25));
+                    await new Promise(r => setTimeout(r, 40));
                 } catch (_) {}
             }
         }
@@ -1337,7 +1340,6 @@
             precomputeDescriptorsInBackground(coveredStudents);
         }
 
-        // Active 3.0-second live transition state so the scanner visibly moves on smoothly
         function startLiveTransition(statusTitle, onComplete) {
             isHoldingNextScan = true;
             const holdOverlay = document.getElementById('holdOverlay');
@@ -1528,6 +1530,7 @@
             document.getElementById('dispStatusPill').textContent = 'STARTING FACE SCAN...';
             triggerCardPulse();
 
+            // Open face modal immediately so there is zero hang between QR scan and face camera
             await startLiveFaceVerification();
         }
 
@@ -1546,13 +1549,13 @@
                 try {
                     const img = await faceapi.fetchImage(member.photo);
                     const refCanvas = document.createElement('canvas');
-                    const scale = Math.min(1, 256 / Math.max(img.width || 256, img.height || 256));
-                    refCanvas.width = Math.max(96, Math.round((img.width || 256) * scale));
-                    refCanvas.height = Math.max(96, Math.round((img.height || 256) * scale));
+                    const scale = Math.min(1, 192 / Math.max(img.width || 192, img.height || 192));
+                    refCanvas.width = Math.max(80, Math.round((img.width || 192) * scale));
+                    refCanvas.height = Math.max(80, Math.round((img.height || 192) * scale));
                     refCanvas.getContext('2d').drawImage(img, 0, 0, refCanvas.width, refCanvas.height);
 
                     const det = await faceapi
-                        .detectSingleFace(refCanvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.35 }))
+                        .detectSingleFace(refCanvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 160, scoreThreshold: 0.35 }))
                         .withFaceLandmarks(true)
                         .withFaceDescriptor();
 
@@ -1601,20 +1604,11 @@
             resetDisplayCardForNextStudent();
         }
 
+        // Starts full 3.0s scan window immediately when modal opens; ref descriptor resolves concurrently
         async function startLiveFaceVerification() {
             if (!pendingCandidate) return;
             isVerifyingFace = true;
             pauseQrScanner();
-
-            if (!modelsReady) {
-                const ok = await loadFaceModels();
-                if (!ok) {
-                    isVerifyingFace = false;
-                    resumeQrScanner();
-                    await finalizeVerifiedScan(null);
-                    return;
-                }
-            }
 
             const modal = document.getElementById('faceModal');
             const verdict = document.getElementById('modalVerdict');
@@ -1627,49 +1621,24 @@
             verdict.className = 'verdict-box';
             verdict.textContent = '';
             oval.className = 'face-oval';
-            info.textContent = `Scanning face for ${pendingCandidate.member.name}...`;
+            info.textContent = `Opening camera & scanning ${pendingCandidate.member.name}...`;
             timerEl.textContent = `Scan window: ${(FACE_SCAN_WINDOW_MS / 1000).toFixed(1)}s`;
             progressFill.style.width = '100%';
             modal.classList.add('active');
 
-            let refDesc = null;
-            try {
-                stopFaceStream();
-                const streamPromise = navigator.mediaDevices.getUserMedia({
-                    video: {
-                        facingMode: 'user',
-                        width: { ideal: 320, max: 480 },
-                        height: { ideal: 240, max: 360 },
-                        frameRate: { ideal: 30 }
-                    },
-                    audio: false
-                });
-                const descPromise = getReferenceDescriptor(pendingCandidate.member);
-
-                const [stream, resolvedDesc] = await Promise.all([streamPromise, descPromise]);
-                refDesc = resolvedDesc;
-
-                if (!refDesc) {
-                    stream.getTracks().forEach(t => t.stop());
-                    closeFaceModal();
-                    await finalizeVerifiedScan(null);
-                    return;
-                }
-
-                faceStream = stream;
-                video.srcObject = faceStream;
-                await video.play();
-            } catch (_) {
-                cancelFaceModal();
-                return;
-            }
-
+            // Start 3.0s window right away so camera/model setup never eats into the 3.0s timer
             const startTs = Date.now();
             faceLoopActive = true;
-            let matchedResult = null; // { pct }
+            let matchedResult = null;
+            let refDesc = pendingCandidate.member.faceDescriptor || null;
+            let refLookupDone = Boolean(refDesc);
+            let finishing = false;
 
             const finishVerification = async () => {
+                if (finishing) return;
+                finishing = true;
                 stopFaceLoop();
+
                 if (matchedResult) {
                     oval.className = 'face-oval ok';
                     verdict.className = 'verdict-box ok';
@@ -1683,15 +1652,18 @@
                     oval.className = 'face-oval fail';
                     verdict.className = 'verdict-box fail';
                     verdict.textContent = '✕ FACE NOT MATCHED — TRY AGAIN';
-                    info.textContent = 'No matching face detected within 3.0s.';
+                    info.textContent = refLookupDone && !refDesc
+                        ? 'No enrolled face photo found for this ID.'
+                        : 'No matching face detected within 3.0s.';
                     setTimeout(() => {
                         cancelFaceModal();
                     }, 350);
                 }
             };
 
+            // Smooth 3.0s live countdown & progress bar
             faceUiIntervalId = setInterval(() => {
-                if (!faceLoopActive) return;
+                if (!faceLoopActive || finishing) return;
                 const elapsed = Date.now() - startTs;
                 const remaining = Math.max(0, (FACE_SCAN_WINDOW_MS - elapsed) / 1000);
                 const pctBar = Math.max(0, 100 - (elapsed / FACE_SCAN_WINDOW_MS) * 100);
@@ -1704,17 +1676,58 @@
                 if (elapsed >= FACE_SCAN_WINDOW_MS) {
                     finishVerification();
                 }
-            }, 60);
+            }, 50);
 
+            // Load models & reference descriptor without blocking camera opening
+            if (!modelsReady) {
+                loadFaceModels().then(() => {
+                    if (pendingCandidate && !refDesc) {
+                        getReferenceDescriptor(pendingCandidate.member).then(d => {
+                            refDesc = d;
+                            refLookupDone = true;
+                        });
+                    }
+                });
+            } else if (!refDesc) {
+                getReferenceDescriptor(pendingCandidate.member).then(d => {
+                    refDesc = d;
+                    refLookupDone = true;
+                });
+            }
+
+            try {
+                stopFaceStream();
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: 'user',
+                        width: { ideal: 240, max: 320 },
+                        height: { ideal: 180, max: 240 },
+                        frameRate: { ideal: 24, max: 30 }
+                    },
+                    audio: false
+                });
+                if (!faceLoopActive || finishing) {
+                    stream.getTracks().forEach(t => t.stop());
+                    return;
+                }
+                faceStream = stream;
+                video.srcObject = faceStream;
+                await video.play();
+            } catch (_) {
+                if (!finishing) cancelFaceModal();
+                return;
+            }
+
+            // Lightweight detection loop yielding every tick so UI & 3.0s timer stay buttery smooth
             const runFastDetectionLoop = async () => {
-                if (!faceLoopActive || !pendingCandidate || matchedResult) return;
+                if (!faceLoopActive || finishing || !pendingCandidate || matchedResult) return;
 
                 if (Date.now() - startTs >= FACE_SCAN_WINDOW_MS) {
                     finishVerification();
                     return;
                 }
 
-                if (!faceBusy && video.readyState >= 2) {
+                if (!faceBusy && modelsReady && video.readyState >= 2) {
                     faceBusy = true;
                     try {
                         fastFaceCtx.drawImage(video, 0, 0, fastFaceCanvas.width, fastFaceCanvas.height);
@@ -1724,16 +1737,22 @@
                             .withFaceLandmarks(true)
                             .withFaceDescriptor();
 
-                        if (!faceLoopActive || !pendingCandidate || matchedResult) return;
+                        if (!faceLoopActive || finishing || !pendingCandidate || matchedResult) {
+                            faceBusy = false;
+                            return;
+                        }
 
                         if (!det) {
                             info.textContent = 'Align face inside oval...';
+                        } else if (!refDesc) {
+                            info.textContent = 'Loading enrolled face template...';
                         } else {
                             const dist = faceapi.euclideanDistance(refDesc, det.descriptor);
                             if (dist <= FACE_MATCH_THRESHOLD) {
                                 const pct = Math.round((1 - dist) * 100);
                                 matchedResult = { pct };
                                 finishVerification();
+                                faceBusy = false;
                                 return;
                             } else {
                                 info.textContent = 'Verifying facial features...';
@@ -1743,12 +1762,12 @@
                     faceBusy = false;
                 }
 
-                if (faceLoopActive && !matchedResult) {
-                    setTimeout(runFastDetectionLoop, 45);
+                if (faceLoopActive && !finishing && !matchedResult) {
+                    setTimeout(runFastDetectionLoop, 80);
                 }
             };
 
-            runFastDetectionLoop();
+            setTimeout(runFastDetectionLoop, 80);
         }
 
         async function finalizeVerifiedScan(similarity) {
