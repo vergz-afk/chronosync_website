@@ -502,7 +502,7 @@
             transform: scale(0.97);
         }
 
-        /* Subject Picker */
+        /* Subject & End-Time Picker */
         .subject-picker-box {
             background: var(--bg-surface-deep);
             border: 1px solid var(--border-gold);
@@ -520,7 +520,8 @@
             text-transform: uppercase;
         }
 
-        .subject-picker-box select {
+        .subject-picker-box select,
+        .subject-picker-box input[type="time"] {
             width: 100%;
             padding: 9px 11px;
             border-radius: 8px;
@@ -926,7 +927,7 @@
                 </div>
             </section>
 
-            <!-- Right: White Scanned Member Info Card & Subject Selector -->
+            <!-- Right: White Scanned Member Info Card & Subject / End Time Selector -->
             <section class="panel-card">
                 <div class="panel-top">
                     <h2>🪪 Scanned Member Info</h2>
@@ -935,6 +936,15 @@
                 <div class="subject-picker-box hidden" id="teacherSubjectPanel">
                     <label for="subjectSelect">Select Active Subject / Class Schedule</label>
                     <select id="subjectSelect" onchange="onSubjectChosen()"></select>
+
+                    <div style="margin-top: 10px;">
+                        <label for="sessionEndTimeInput">Target End Time (Class End Time)</label>
+                        <input
+                            type="time"
+                            id="sessionEndTimeInput"
+                            onchange="onSessionEndTimeChanged(this.value)"
+                        >
+                    </div>
                 </div>
 
                 <div class="white-member-card" id="scannedDisplayCard">
@@ -1016,9 +1026,10 @@
     <script>
         const DEFAULT_AVATAR = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150' viewBox='0 0 150 150'%3E%3Crect width='150' height='150' fill='%23e2e8f0'/%3E%3Ccircle cx='75' cy='58' r='26' fill='%23059669' opacity='0.65'/%3E%3Cpath d='M28 134c4-24 24-38 47-38s43 14 47 38' fill='%23059669' opacity='0.65'/%3E%3C/svg%3E";
         const GRACE_PERIOD_MS = 15 * 60 * 1000;
-        const FACE_SCAN_WINDOW_MS = 3000;   // Full 3.0s active face scanning window
-        const NEXT_TRANSITION_MS = 3000;    // Smooth 3.0s live transition to next student
+        const FACE_SCAN_WINDOW_MS = 3000;
+        const NEXT_TRANSITION_MS = 3000;
         const FACE_MATCH_THRESHOLD = 0.54;
+        const SESSION_TIMER_KEY = 'chronosync_active_session_timer_v1';
         const FAST_DETECTOR_OPTIONS = () => new faceapi.TinyFaceDetectorOptions({
             inputSize: 128,
             scoreThreshold: 0.42
@@ -1045,6 +1056,7 @@
         let activeBackend = 'none';
         let lockedTeacher = null;
         let activeSubjectObj = null;
+        let sessionEndTimestamp = null;
         let graceStartTime = null;
         let autoAbsentApplied = false;
         let coveredStudents = [];
@@ -1064,7 +1076,6 @@
         let faceUiIntervalId = null;
         let faceBusy = false;
 
-        // Pre-allocated small canvas so frame capture never stalls or bloats memory
         const fastFaceCanvas = document.createElement('canvas');
         fastFaceCanvas.width = 160;
         fastFaceCanvas.height = 120;
@@ -1091,6 +1102,53 @@
 
         function closeAttendanceLogModal() {
             document.getElementById('attendanceLogModal').classList.remove('active');
+        }
+
+        function computeEndTimestampFromTimeStr(timeStr) {
+            if (!timeStr || !/^\d{2}:\d{2}$/.test(timeStr)) return null;
+            const [hh, mm] = timeStr.split(':').map(Number);
+            const now = new Date();
+            const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
+            if (target.getTime() <= now.getTime()) {
+                target.setDate(target.getDate() + 1);
+            }
+            return target.getTime();
+        }
+
+        function syncSessionEndTimeToStorage() {
+            const inputEl = document.getElementById('sessionEndTimeInput');
+            const timeVal = inputEl ? inputEl.value : '';
+            sessionEndTimestamp = computeEndTimestampFromTimeStr(timeVal);
+
+            const endFormatted = sessionEndTimestamp
+                ? new Date(sessionEndTimestamp).toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' })
+                : 'Not set';
+
+            const payload = {
+                teacherId: lockedTeacher ? lockedTeacher.id : null,
+                teacherName: lockedTeacher ? lockedTeacher.name : 'Awaiting Teacher',
+                subject: activeSubjectObj ? activeSubjectObj.label : 'Unselected Subject',
+                endTimeStr: timeVal,
+                endTimestamp: sessionEndTimestamp,
+                endFormatted,
+                updatedAt: Date.now()
+            };
+
+            try {
+                localStorage.setItem(SESSION_TIMER_KEY, JSON.stringify(payload));
+            } catch (_) {}
+
+            if (typeof fetch === 'function') {
+                fetch('/api/session-timer', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                }).catch(() => {});
+            }
+        }
+
+        function onSessionEndTimeChanged() {
+            syncSessionEndTimeToStorage();
         }
 
         function updateClockAndGrace() {
@@ -1318,6 +1376,8 @@
             if (items.length === 1) {
                 select.value = '0';
                 onSubjectChosen();
+            } else {
+                syncSessionEndTimeToStorage();
             }
         }
 
@@ -1338,6 +1398,7 @@
 
             coveredStudents = allMembers.filter(m => isStudentMatchingSchedule(m, lockedTeacher, activeSubjectObj));
             precomputeDescriptorsInBackground(coveredStudents);
+            syncSessionEndTimeToStorage();
         }
 
         function startLiveTransition(statusTitle, onComplete) {
@@ -1530,7 +1591,6 @@
             document.getElementById('dispStatusPill').textContent = 'STARTING FACE SCAN...';
             triggerCardPulse();
 
-            // Open face modal immediately so there is zero hang between QR scan and face camera
             await startLiveFaceVerification();
         }
 
@@ -1604,7 +1664,6 @@
             resetDisplayCardForNextStudent();
         }
 
-        // Starts full 3.0s scan window immediately when modal opens; ref descriptor resolves concurrently
         async function startLiveFaceVerification() {
             if (!pendingCandidate) return;
             isVerifyingFace = true;
@@ -1626,7 +1685,6 @@
             progressFill.style.width = '100%';
             modal.classList.add('active');
 
-            // Start 3.0s window right away so camera/model setup never eats into the 3.0s timer
             const startTs = Date.now();
             faceLoopActive = true;
             let matchedResult = null;
@@ -1661,7 +1719,6 @@
                 }
             };
 
-            // Smooth 3.0s live countdown & progress bar
             faceUiIntervalId = setInterval(() => {
                 if (!faceLoopActive || finishing) return;
                 const elapsed = Date.now() - startTs;
@@ -1678,7 +1735,6 @@
                 }
             }, 50);
 
-            // Load models & reference descriptor without blocking camera opening
             if (!modelsReady) {
                 loadFaceModels().then(() => {
                     if (pendingCandidate && !refDesc) {
@@ -1718,7 +1774,6 @@
                 return;
             }
 
-            // Lightweight detection loop yielding every tick so UI & 3.0s timer stay buttery smooth
             const runFastDetectionLoop = async () => {
                 if (!faceLoopActive || finishing || !pendingCandidate || matchedResult) return;
 
@@ -1790,6 +1845,7 @@
                 triggerCardPulse();
 
                 populateTeacherSubjects(member);
+                syncSessionEndTimeToStorage();
 
                 startLiveTransition(`${member.name} — SESSION STARTED`, () => {
                     if (activeSubjectObj) resetDisplayCardForNextStudent();
