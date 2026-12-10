@@ -237,6 +237,7 @@
             font-weight: 700;
             cursor: pointer;
             text-decoration: none;
+            transition: background 0.15s ease, border-color 0.15s ease;
         }
 
         .side-btn:hover {
@@ -346,6 +347,7 @@
             background: rgba(245, 158, 11, 0.16);
             color: var(--gold-soft);
             border: 1px solid rgba(245, 158, 11, 0.35);
+            transition: all 0.2s ease;
         }
 
         .engine-status-pill.ready {
@@ -410,6 +412,59 @@
             100% { top: 4%; }
         }
 
+        /* ACTIVE 3-SECOND TRANSITION & STATUS OVERLAY */
+        .hold-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(5, 18, 13, 0.9);
+            color: #f3f7f5;
+            backdrop-filter: blur(5px);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 20px;
+            z-index: 8;
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: opacity 0.22s ease, visibility 0.22s ease;
+        }
+
+        .hold-overlay.active {
+            opacity: 1;
+            visibility: visible;
+            pointer-events: auto;
+        }
+
+        .live-pulse-ring {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            border: 3px solid rgba(245, 158, 11, 0.25);
+            border-top-color: var(--emerald);
+            border-right-color: var(--gold);
+            animation: spinPulse 0.75s linear infinite;
+            margin-bottom: 12px;
+        }
+
+        @keyframes spinPulse {
+            to { transform: rotate(360deg); }
+        }
+
+        .hold-overlay strong {
+            font-size: 1.06rem;
+            color: var(--gold-soft);
+        }
+
+        .hold-overlay span {
+            font-family: var(--font-mono);
+            font-size: 0.8rem;
+            color: #d1fae5;
+            margin-top: 6px;
+        }
+
         .manual-input-row {
             display: flex;
             gap: 8px;
@@ -440,6 +495,11 @@
             font-weight: 800;
             cursor: pointer;
             white-space: nowrap;
+            transition: transform 0.12s ease;
+        }
+
+        .btn-scan-manual:active {
+            transform: scale(0.97);
         }
 
         /* Subject Picker */
@@ -487,6 +547,12 @@
             text-align: center;
             gap: 12px;
             min-height: 280px;
+            transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+        }
+
+        .white-member-card.card-pulse {
+            transform: scale(1.012);
+            box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.28);
         }
 
         .scanned-avatar {
@@ -538,21 +604,56 @@
             border: 1px solid #3b82f6;
         }
 
-        /* INSTANT MODALS (NO DELAY OR TRANSITION LAG) */
+        .next-timer-wrap {
+            width: 100%;
+            max-width: 290px;
+            margin-top: 4px;
+        }
+
+        .next-timer-track {
+            width: 100%;
+            height: 7px;
+            border-radius: 999px;
+            background: #e2e8f0;
+            overflow: hidden;
+        }
+
+        .next-timer-fill {
+            height: 100%;
+            width: 100%;
+            background: linear-gradient(90deg, var(--emerald), var(--gold));
+            transition: width 0.06s linear;
+        }
+
+        .next-timer-label {
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: #065f46;
+            margin-top: 6px;
+        }
+
+        /* SMOOTH MODALS */
         .modal-backdrop {
             position: fixed;
             inset: 0;
-            background: rgba(3, 12, 8, 0.86);
-            backdrop-filter: blur(4px);
-            display: none;
+            background: rgba(3, 12, 8, 0.85);
+            backdrop-filter: blur(5px);
+            display: flex;
             align-items: center;
             justify-content: center;
             padding: 18px;
             z-index: 999;
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.2s ease;
         }
 
         .modal-backdrop.active {
-            display: flex;
+            opacity: 1;
+            visibility: visible;
+            pointer-events: auto;
         }
 
         .modal-box {
@@ -564,6 +665,12 @@
             padding: 18px;
             text-align: center;
             box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+            transform: translateY(10px) scale(0.98);
+            transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .modal-backdrop.active .modal-box {
+            transform: translateY(0) scale(1);
         }
 
         .modal-head {
@@ -617,11 +724,13 @@
             border-radius: 50%;
             box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.4);
             pointer-events: none;
+            transition: border-color 0.18s ease, transform 0.18s ease;
         }
 
         .face-oval.ok {
             border-style: solid;
             border-color: #22c55e;
+            transform: translate(-50%, -50%) scale(1.03);
         }
 
         .face-oval.fail {
@@ -650,6 +759,22 @@
             background: rgba(239, 68, 68, 0.22);
             border: 1px solid #ef4444;
             color: #fca5a5;
+        }
+
+        .face-progress-bar-wrap {
+            width: 100%;
+            height: 6px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.12);
+            overflow: hidden;
+            margin-top: 8px;
+        }
+
+        .face-progress-bar-fill {
+            height: 100%;
+            width: 100%;
+            background: linear-gradient(90deg, var(--emerald), var(--gold));
+            transition: width 0.08s linear;
         }
 
         .log-modal-box {
@@ -779,6 +904,12 @@
                 <div class="dark-scanner-box">
                     <div class="scan-beam"></div>
                     <div id="reader"></div>
+
+                    <div class="hold-overlay" id="holdOverlay">
+                        <div class="live-pulse-ring"></div>
+                        <strong id="holdTitle">Attendance Recorded</strong>
+                        <span id="holdCountdownText">Transitioning to next scan in 3.0s...</span>
+                    </div>
                 </div>
 
                 <div class="manual-input-row">
@@ -819,6 +950,13 @@
                         </div>
                     </div>
                     <div class="result-pill teacher" id="dispStatusPill">TEACHER SCAN FIRST</div>
+
+                    <div class="next-timer-wrap hidden" id="nextTimerWrap">
+                        <div class="next-timer-track">
+                            <div class="next-timer-fill" id="nextTimerFill"></div>
+                        </div>
+                        <div class="next-timer-label" id="nextTimerLabel">Next student transition: 3.0s</div>
+                    </div>
                 </div>
             </section>
         </div>
@@ -828,7 +966,7 @@
     <div id="faceModal" class="modal-backdrop" role="dialog" aria-modal="true">
         <div class="modal-box">
             <div class="modal-head">
-                <h3>🔒 Instant Face Verification</h3>
+                <h3>🔒 Live Face Verification</h3>
                 <button type="button" class="btn-modal-close" onclick="cancelFaceModal()">✕</button>
             </div>
             <div id="modalVerdict" class="verdict-box"></div>
@@ -836,7 +974,13 @@
                 <video id="faceVideo" autoplay muted playsinline></video>
                 <div id="faceOval" class="face-oval"></div>
             </div>
-            <div id="modalInfo" style="font-size:0.84rem; font-weight:700; color:#f3f7f5;">Look straight at the camera...</div>
+            <div id="modalInfo" style="font-size:0.84rem; font-weight:700; color:#f3f7f5;">Scanning face biometric...</div>
+            <div id="modalTimer" style="margin-top:5px; font-family:var(--font-mono); font-size:0.72rem; color:var(--gold-soft);">
+                Scan window: 3.0s
+            </div>
+            <div class="face-progress-bar-wrap">
+                <div class="face-progress-bar-fill" id="faceProgressFill"></div>
+            </div>
         </div>
     </div>
 
@@ -871,8 +1015,9 @@
     <script>
         const DEFAULT_AVATAR = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150' viewBox='0 0 150 150'%3E%3Crect width='150' height='150' fill='%23e2e8f0'/%3E%3Ccircle cx='75' cy='58' r='26' fill='%23059669' opacity='0.65'/%3E%3Cpath d='M28 134c4-24 24-38 47-38s43 14 47 38' fill='%23059669' opacity='0.65'/%3E%3C/svg%3E";
         const GRACE_PERIOD_MS = 15 * 60 * 1000;
+        const FACE_SCAN_WINDOW_MS = 3000;   // At least 3.0s active face scan & status feedback
+        const NEXT_TRANSITION_MS = 3000;    // Smooth 3.0s live transition to next student
         const FACE_MATCH_THRESHOLD = 0.54;
-        const FACE_TIMEOUT_MS = 3000;       // Fast 3.0s face check window
         const FAST_DETECTOR_OPTIONS = () => new faceapi.TinyFaceDetectorOptions({
             inputSize: 160,
             scoreThreshold: 0.42
@@ -903,7 +1048,9 @@
         let autoAbsentApplied = false;
         let coveredStudents = [];
 
+        let isHoldingNextScan = false;
         let isVerifyingFace = false;
+        let holdIntervalId = null;
         let pendingCandidate = null;
 
         let html5Qr = null;
@@ -913,6 +1060,7 @@
 
         let faceStream = null;
         let faceLoopActive = false;
+        let faceUiIntervalId = null;
         let faceBusy = false;
 
         const fastFaceCanvas = document.createElement('canvas');
@@ -925,6 +1073,14 @@
             late: [],
             absent: []
         };
+
+        function triggerCardPulse() {
+            const card = document.getElementById('scannedDisplayCard');
+            card.classList.remove('card-pulse');
+            void card.offsetWidth;
+            card.classList.add('card-pulse');
+            setTimeout(() => card.classList.remove('card-pulse'), 280);
+        }
 
         function openAttendanceLogModal() {
             renderSummaryLists();
@@ -1031,6 +1187,7 @@
 
         async function loadFaceModels() {
             const badge = document.getElementById('faceEngineBadge');
+            badge.textContent = 'LOADING AI ENGINE...';
             const apiOk = await waitFaceApi(5000);
             if (!apiOk) {
                 badge.textContent = 'AI OFFLINE';
@@ -1180,6 +1337,72 @@
             precomputeDescriptorsInBackground(coveredStudents);
         }
 
+        // Active 3.0-second live transition state so the scanner visibly moves on smoothly
+        function startLiveTransition(statusTitle, onComplete) {
+            isHoldingNextScan = true;
+            const holdOverlay = document.getElementById('holdOverlay');
+            const holdTitleEl = document.getElementById('holdTitle');
+            const holdTextEl = document.getElementById('holdCountdownText');
+            const timerWrap = document.getElementById('nextTimerWrap');
+            const timerFill = document.getElementById('nextTimerFill');
+            const timerLabel = document.getElementById('nextTimerLabel');
+
+            holdTitleEl.textContent = statusTitle || 'Attendance Recorded';
+            holdOverlay.classList.add('active');
+            timerWrap.classList.remove('hidden');
+            timerFill.style.width = '100%';
+
+            const startTs = Date.now();
+            if (holdIntervalId) clearInterval(holdIntervalId);
+
+            const tick = () => {
+                const elapsed = Date.now() - startTs;
+                const remaining = Math.max(0, (NEXT_TRANSITION_MS - elapsed) / 1000);
+                const pct = Math.max(0, 100 - (elapsed / NEXT_TRANSITION_MS) * 100);
+
+                holdTextEl.textContent = remaining > 0.1
+                    ? `Preparing next scan (${remaining.toFixed(1)}s)...`
+                    : 'Ready for next scan!';
+                timerFill.style.width = `${pct}%`;
+                timerLabel.textContent = remaining > 0.1
+                    ? `Next student transition: ${remaining.toFixed(1)}s`
+                    : 'Scanner active now';
+
+                if (elapsed >= NEXT_TRANSITION_MS) {
+                    clearInterval(holdIntervalId);
+                    holdIntervalId = null;
+                    isHoldingNextScan = false;
+                    holdOverlay.classList.remove('active');
+                    timerWrap.classList.add('hidden');
+                    if (typeof onComplete === 'function') onComplete();
+                }
+            };
+
+            tick();
+            holdIntervalId = setInterval(tick, 60);
+        }
+
+        function resetDisplayCardForNextStudent() {
+            if (!lockedTeacher) {
+                document.getElementById('dispAvatar').src = DEFAULT_AVATAR;
+                document.getElementById('dispName').textContent = 'Awaiting Teacher Scan';
+                document.getElementById('dispMeta').textContent = 'Scan a Teacher QR code or School ID to start the class session.';
+                document.getElementById('dispStatusPill').className = 'result-pill teacher';
+                document.getElementById('dispStatusPill').textContent = 'TEACHER SCAN FIRST';
+                triggerCardPulse();
+                return;
+            }
+
+            document.getElementById('dispAvatar').src = DEFAULT_AVATAR;
+            document.getElementById('dispName').textContent = 'Ready for Next Student';
+            document.getElementById('dispMeta').textContent = activeSubjectObj
+                ? `Schedule: ${activeSubjectObj.label} · Scan Student QR or ID`
+                : 'Select subject schedule above to begin student scanning.';
+            document.getElementById('dispStatusPill').className = 'result-pill present';
+            document.getElementById('dispStatusPill').textContent = 'SCANNER READY';
+            triggerCardPulse();
+        }
+
         function pauseQrScanner() {
             try {
                 if (html5Qr && typeof html5Qr.pause === 'function') {
@@ -1197,7 +1420,7 @@
         }
 
         async function scanById(rawId) {
-            if (isVerifyingFace) return;
+            if (isHoldingNextScan || isVerifyingFace) return;
 
             const code = String(rawId || '').trim().toUpperCase();
             if (!code) return;
@@ -1208,6 +1431,9 @@
             lastCodeAt = now;
 
             document.getElementById('manualIdInput').value = '';
+            document.getElementById('dispStatusPill').className = 'result-pill teacher';
+            document.getElementById('dispStatusPill').textContent = 'LOOKING UP ID...';
+            triggerCardPulse();
 
             if (allMembers.length === 0) {
                 await loadMembers();
@@ -1245,6 +1471,7 @@
                 document.getElementById('dispMeta').textContent = `School ID "${code}" is not in registered records.`;
                 document.getElementById('dispStatusPill').className = 'result-pill late';
                 document.getElementById('dispStatusPill').textContent = 'UNREGISTERED ID';
+                triggerCardPulse();
                 return;
             }
 
@@ -1256,6 +1483,7 @@
                 document.getElementById('dispMeta').textContent = `${member.id} · ${member.dept || 'Student'}`;
                 document.getElementById('dispStatusPill').className = 'result-pill late';
                 document.getElementById('dispStatusPill').textContent = 'TEACHER MUST SCAN FIRST';
+                triggerCardPulse();
                 return;
             }
 
@@ -1265,6 +1493,7 @@
                 document.getElementById('dispMeta').textContent = `Active Teacher: ${lockedTeacher.name}`;
                 document.getElementById('dispStatusPill').className = 'result-pill late';
                 document.getElementById('dispStatusPill').textContent = 'SESSION LOCKED TO TEACHER';
+                triggerCardPulse();
                 return;
             }
 
@@ -1274,6 +1503,7 @@
                 document.getElementById('dispMeta').textContent = 'Select subject schedule above first.';
                 document.getElementById('dispStatusPill').className = 'result-pill late';
                 document.getElementById('dispStatusPill').textContent = 'SELECT SUBJECT FIRST';
+                triggerCardPulse();
                 return;
             }
 
@@ -1285,6 +1515,7 @@
                     document.getElementById('dispMeta').textContent = `${member.id} · ${member.dept || 'No Section'} · ${activeSubjectObj.label}`;
                     document.getElementById('dispStatusPill').className = 'result-pill late';
                     document.getElementById('dispStatusPill').textContent = 'NOT IN TEACHER SCHEDULE';
+                    triggerCardPulse();
                     return;
                 }
             }
@@ -1294,7 +1525,8 @@
             document.getElementById('dispName').textContent = member.name;
             document.getElementById('dispMeta').textContent = `${member.id} · ${member.dept || (isTeacher ? 'Faculty' : 'Student')}`;
             document.getElementById('dispStatusPill').className = 'result-pill teacher';
-            document.getElementById('dispStatusPill').textContent = 'VERIFYING FACE...';
+            document.getElementById('dispStatusPill').textContent = 'STARTING FACE SCAN...';
+            triggerCardPulse();
 
             await startLiveFaceVerification();
         }
@@ -1339,6 +1571,10 @@
 
         function stopFaceLoop() {
             faceLoopActive = false;
+            if (faceUiIntervalId) {
+                clearInterval(faceUiIntervalId);
+                faceUiIntervalId = null;
+            }
             faceBusy = false;
         }
 
@@ -1362,6 +1598,7 @@
         function cancelFaceModal() {
             pendingCandidate = null;
             closeFaceModal();
+            resetDisplayCardForNextStudent();
         }
 
         async function startLiveFaceVerification() {
@@ -1383,12 +1620,16 @@
             const verdict = document.getElementById('modalVerdict');
             const oval = document.getElementById('faceOval');
             const info = document.getElementById('modalInfo');
+            const timerEl = document.getElementById('modalTimer');
+            const progressFill = document.getElementById('faceProgressFill');
             const video = document.getElementById('faceVideo');
 
             verdict.className = 'verdict-box';
             verdict.textContent = '';
             oval.className = 'face-oval';
-            info.textContent = `Verifying ${pendingCandidate.member.name}...`;
+            info.textContent = `Scanning face for ${pendingCandidate.member.name}...`;
+            timerEl.textContent = `Scan window: ${(FACE_SCAN_WINDOW_MS / 1000).toFixed(1)}s`;
+            progressFill.style.width = '100%';
             modal.classList.add('active');
 
             let refDesc = null;
@@ -1425,19 +1666,51 @@
 
             const startTs = Date.now();
             faceLoopActive = true;
+            let matchedResult = null; // { pct }
 
-            const runFastDetectionLoop = async () => {
-                if (!faceLoopActive || !pendingCandidate) return;
-
-                if (Date.now() - startTs >= FACE_TIMEOUT_MS) {
-                    stopFaceLoop();
+            const finishVerification = async () => {
+                stopFaceLoop();
+                if (matchedResult) {
+                    oval.className = 'face-oval ok';
+                    verdict.className = 'verdict-box ok';
+                    verdict.textContent = `✓ VERIFIED (${matchedResult.pct}% MATCH)`;
+                    info.textContent = 'Identity confirmed!';
+                    setTimeout(async () => {
+                        closeFaceModal();
+                        await finalizeVerifiedScan(matchedResult.pct);
+                    }, 300);
+                } else {
                     oval.className = 'face-oval fail';
                     verdict.className = 'verdict-box fail';
-                    verdict.textContent = '✕ FACE MISMATCH — TRY AGAIN';
-                    info.textContent = 'Face did not match enrolled photo.';
+                    verdict.textContent = '✕ FACE NOT MATCHED — TRY AGAIN';
+                    info.textContent = 'No matching face detected within 3.0s.';
                     setTimeout(() => {
                         cancelFaceModal();
                     }, 350);
+                }
+            };
+
+            faceUiIntervalId = setInterval(() => {
+                if (!faceLoopActive) return;
+                const elapsed = Date.now() - startTs;
+                const remaining = Math.max(0, (FACE_SCAN_WINDOW_MS - elapsed) / 1000);
+                const pctBar = Math.max(0, 100 - (elapsed / FACE_SCAN_WINDOW_MS) * 100);
+
+                timerEl.textContent = matchedResult
+                    ? `Match locked at ${(elapsed / 1000).toFixed(1)}s`
+                    : `Scanning face: ${remaining.toFixed(1)}s`;
+                progressFill.style.width = `${pctBar}%`;
+
+                if (elapsed >= FACE_SCAN_WINDOW_MS) {
+                    finishVerification();
+                }
+            }, 60);
+
+            const runFastDetectionLoop = async () => {
+                if (!faceLoopActive || !pendingCandidate || matchedResult) return;
+
+                if (Date.now() - startTs >= FACE_SCAN_WINDOW_MS) {
+                    finishVerification();
                     return;
                 }
 
@@ -1451,32 +1724,27 @@
                             .withFaceLandmarks(true)
                             .withFaceDescriptor();
 
-                        if (!faceLoopActive || !pendingCandidate) return;
+                        if (!faceLoopActive || !pendingCandidate || matchedResult) return;
 
                         if (!det) {
-                            info.textContent = 'Center face inside oval guide...';
+                            info.textContent = 'Align face inside oval...';
                         } else {
                             const dist = faceapi.euclideanDistance(refDesc, det.descriptor);
                             if (dist <= FACE_MATCH_THRESHOLD) {
-                                stopFaceLoop();
                                 const pct = Math.round((1 - dist) * 100);
-                                oval.className = 'face-oval ok';
-                                verdict.className = 'verdict-box ok';
-                                verdict.textContent = `✓ VERIFIED (${pct}% MATCH)`;
-                                info.textContent = 'Identity confirmed!';
-                                closeFaceModal();
-                                await finalizeVerifiedScan(pct);
+                                matchedResult = { pct };
+                                finishVerification();
                                 return;
                             } else {
-                                info.textContent = 'Hold steady, matching face...';
+                                info.textContent = 'Verifying facial features...';
                             }
                         }
                     } catch (_) {}
                     faceBusy = false;
                 }
 
-                if (faceLoopActive) {
-                    setTimeout(runFastDetectionLoop, 40);
+                if (faceLoopActive && !matchedResult) {
+                    setTimeout(runFastDetectionLoop, 45);
                 }
             };
 
@@ -1500,8 +1768,13 @@
                 document.getElementById('dispMeta').textContent = `${member.id} · ${member.dept || 'Faculty'} · Scanned at ${timeNow}`;
                 document.getElementById('dispStatusPill').className = 'result-pill teacher';
                 document.getElementById('dispStatusPill').textContent = 'TEACHER SESSION STARTED';
+                triggerCardPulse();
 
                 populateTeacherSubjects(member);
+
+                startLiveTransition(`${member.name} — SESSION STARTED`, () => {
+                    if (activeSubjectObj) resetDisplayCardForNextStudent();
+                });
                 return;
             }
 
@@ -1532,9 +1805,14 @@
             document.getElementById('dispAvatar').src = member.photo || DEFAULT_AVATAR;
             document.getElementById('dispName').textContent = member.name;
             document.getElementById('dispMeta').textContent = `${member.id} · ${member.dept || 'Student'} · Logged at ${timeNow}`;
+            triggerCardPulse();
 
             updateSidebarCounter();
             renderSummaryLists();
+
+            startLiveTransition(`${member.name} — ${autoStatus}`, () => {
+                resetDisplayCardForNextStudent();
+            });
         }
 
         async function applyAutomaticGraceExpiry() {
