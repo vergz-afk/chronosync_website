@@ -970,9 +970,14 @@ app.post('/api/scan', (req, res) => {
             };
         }
 
+        // Always save attendance timestamps using Philippine local time, regardless
+        // of the hosting server's configured timezone.
         const now = new Date();
-        const scanDate = date || now.toLocaleDateString();
-        const timeStr = now.toLocaleTimeString();
+        const phNow = getPhilippineDateTime();
+        const scanDate = phNow.date;
+        const timeStr = now.toLocaleTimeString('en-PH', {
+            timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+        });
         const formattedCategory = category && gradeLevel ? `${category} (${gradeLevel})` : (category || 'N/A');
         const subjectName = subject || 'N/A';
 

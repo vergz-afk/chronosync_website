@@ -2519,13 +2519,31 @@
       saveTeacherCache();
     }
 
+    const TEACHER_END_ALERTS_KEY = "cs_teacher_end_alerted_v1";
+    function getTeacherEndAlerts() {
+      try { return new Set(JSON.parse(localStorage.getItem(TEACHER_END_ALERTS_KEY) || "[]").map(String)); }
+      catch (_) { return new Set(); }
+    }
+    function markTeacherEndAlerted(id) {
+      const seen = getTeacherEndAlerts();
+      seen.add(String(id));
+      try { localStorage.setItem(TEACHER_END_ALERTS_KEY, JSON.stringify([...seen])); } catch (_) {}
+    }
+    function formatRemainingTime(ms) {
+      const total = Math.max(0, Math.ceil(ms / 1000));
+      const h = Math.floor(total / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const sec = total % 60;
+      return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+    }
+
     async function closeOverdueTeacherSessions() {
       const now = Date.now();
       for (const log of allTeacherLogs) {
         const scheduled = Number(log.scheduledEndTimestamp || 0);
         if (log.endTimestamp || !scheduled || scheduled > now) continue;
         log.endTimestamp = scheduled;
-        log.endTime = new Date(scheduled).toLocaleTimeString("en-PH", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        log.endTime = new Date(scheduled).toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", second: "2-digit" });
         log.status = "Completed";
         log.updatedAt = now;
         if (!log._adminCloseSent) {
@@ -2934,13 +2952,25 @@
 
       document.getElementById("teacherTableBody").innerHTML = rows.length
         ? rows.map((t) => {
+            const now = Date.now();
             const scheduledEnd = Number(t.scheduledEndTimestamp || 0);
-            const effectiveEnd = t.endTimestamp ? Number(t.endTimestamp) : (scheduledEnd && scheduledEnd <= Date.now() ? scheduledEnd : null);
+            const effectiveEnd = t.endTimestamp ? Number(t.endTimestamp) : (scheduledEnd && scheduledEnd <= now ? scheduledEnd : null);
             const done = Boolean(effectiveEnd || t.endTime);
             const startTs = Number(t.startTimestamp || 0);
-            const elapsedMs = startTs ? Math.max(0, (effectiveEnd || Date.now()) - startTs) : 0;
-            const elapsed = startTs ? `${Math.floor(elapsedMs / 3600000)}h ${String(Math.floor((elapsedMs % 3600000) / 60000)).padStart(2, "0")}m ${String(Math.floor((elapsedMs % 60000) / 1000)).padStart(2, "0")}s` : (done ? formatDuration(t.startTime, t.endTime) : "—");
-            const endLabel = t.endTime || (effectiveEnd ? new Date(effectiveEnd).toLocaleTimeString("en-PH", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "Ongoing");
+            const endedBySchedule = Boolean(scheduledEnd && now >= scheduledEnd && (!t.endTimestamp || Number(t.endTimestamp) === scheduledEnd));
+            if (endedBySchedule) {
+              const alertId = String(t.id || `${t.teacherId || t.teacherName}-${scheduledEnd}`);
+              const alerted = getTeacherEndAlerts();
+              if (!alerted.has(alertId)) {
+                markTeacherEndAlerted(alertId);
+                setTimeout(() => showToast("Class schedule ended", `${t.teacherName || "Teacher"} · ${t.subject || "Class"} has reached its scheduled end time.`, true), 0);
+              }
+            }
+            const remaining = scheduledEnd ? Math.max(0, scheduledEnd - now) : null;
+            const durationLabel = scheduledEnd
+              ? (done ? "00:00:00" : formatRemainingTime(remaining))
+              : (startTs ? `${Math.floor(Math.max(0, (effectiveEnd || now) - startTs) / 3600000)}h ${String(Math.floor((Math.max(0, (effectiveEnd || now) - startTs) % 3600000) / 60000)).padStart(2, "0")}m ${String(Math.floor((Math.max(0, (effectiveEnd || now) - startTs) % 60000) / 1000)).padStart(2, "0")}s` : (done ? formatDuration(t.startTime, t.endTime) : "—"));
+            const endLabel = t.endTime || (effectiveEnd ? new Date(effectiveEnd).toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "Ongoing");
             const statusLabel = done ? "Completed" : "In Room · Live";
             return `
               <tr>
@@ -2962,7 +2992,7 @@
                 </td>
                 <td>${t.room || DEFAULT_TEACHER_ROOM}</td>
                 <td>${t.subject || "—"}</td>
-                <td style="font-family:var(--font-mono);font-size:0.76rem;">${elapsed}</td>
+                <td style="font-family:var(--font-mono);font-size:0.76rem;">${durationLabel}</td>
                 <td><span class="badge ${done ? "b-ontime" : "b-active"}">${statusLabel}</span></td>
               </tr>
             `;
