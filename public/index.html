@@ -237,7 +237,6 @@
             font-weight: 700;
             cursor: pointer;
             text-decoration: none;
-            transition: background 0.15s ease, border-color 0.15s ease;
         }
 
         .side-btn:hover {
@@ -338,6 +337,23 @@
             color: #ffffff;
         }
 
+        .engine-status-pill {
+            font-family: var(--font-mono);
+            font-size: 0.68rem;
+            font-weight: 700;
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: rgba(245, 158, 11, 0.16);
+            color: var(--gold-soft);
+            border: 1px solid rgba(245, 158, 11, 0.35);
+        }
+
+        .engine-status-pill.ready {
+            background: rgba(16, 185, 129, 0.18);
+            color: #6ee7b7;
+            border-color: rgba(16, 185, 129, 0.4);
+        }
+
         /* DARK GREEN SCANNER BOX */
         .dark-scanner-box {
             position: relative;
@@ -383,7 +399,7 @@
             height: 3px;
             background: linear-gradient(90deg, transparent, var(--gold), var(--emerald), var(--gold), transparent);
             box-shadow: 0 0 12px var(--emerald);
-            animation: beamMove 2.6s infinite ease-in-out;
+            animation: beamMove 2.2s infinite ease-in-out;
             pointer-events: none;
             z-index: 5;
         }
@@ -392,37 +408,6 @@
             0% { top: 4%; }
             50% { top: 94%; }
             100% { top: 4%; }
-        }
-
-        .hold-overlay {
-            position: absolute;
-            inset: 0;
-            background: rgba(5, 18, 13, 0.88);
-            color: #f3f7f5;
-            backdrop-filter: blur(4px);
-            display: none;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            text-align: center;
-            padding: 20px;
-            z-index: 8;
-        }
-
-        .hold-overlay.active {
-            display: flex;
-        }
-
-        .hold-overlay strong {
-            font-size: 1.02rem;
-            color: var(--gold-soft);
-        }
-
-        .hold-overlay span {
-            font-family: var(--font-mono);
-            font-size: 0.78rem;
-            color: var(--text-secondary);
-            margin-top: 6px;
         }
 
         .manual-input-row {
@@ -553,40 +538,12 @@
             border: 1px solid #3b82f6;
         }
 
-        .next-timer-wrap {
-            width: 100%;
-            max-width: 280px;
-            margin-top: 4px;
-        }
-
-        .next-timer-track {
-            width: 100%;
-            height: 6px;
-            border-radius: 999px;
-            background: #e2e8f0;
-            overflow: hidden;
-        }
-
-        .next-timer-fill {
-            height: 100%;
-            width: 100%;
-            background: linear-gradient(90deg, var(--emerald), var(--gold));
-            transition: width 0.1s linear;
-        }
-
-        .next-timer-label {
-            font-family: var(--font-mono);
-            font-size: 0.7rem;
-            color: #334155;
-            margin-top: 5px;
-        }
-
-        /* MODALS */
+        /* INSTANT MODALS (NO DELAY OR TRANSITION LAG) */
         .modal-backdrop {
             position: fixed;
             inset: 0;
             background: rgba(3, 12, 8, 0.86);
-            backdrop-filter: blur(8px);
+            backdrop-filter: blur(4px);
             display: none;
             align-items: center;
             justify-content: center;
@@ -816,16 +773,12 @@
             <section class="panel-card">
                 <div class="panel-top">
                     <h2>📷 QR &amp; ID Scanner</h2>
+                    <span class="engine-status-pill" id="faceEngineBadge">AI WARMING UP...</span>
                 </div>
 
                 <div class="dark-scanner-box">
                     <div class="scan-beam"></div>
                     <div id="reader"></div>
-
-                    <div class="hold-overlay" id="holdOverlay">
-                        <strong id="holdTitle">Attendance Recorded</strong>
-                        <span id="holdCountdownText">Next student can scan in 5.0s...</span>
-                    </div>
                 </div>
 
                 <div class="manual-input-row">
@@ -866,13 +819,6 @@
                         </div>
                     </div>
                     <div class="result-pill teacher" id="dispStatusPill">TEACHER SCAN FIRST</div>
-
-                    <div class="next-timer-wrap hidden" id="nextTimerWrap">
-                        <div class="next-timer-track">
-                            <div class="next-timer-fill" id="nextTimerFill"></div>
-                        </div>
-                        <div class="next-timer-label" id="nextTimerLabel">Next scan unlocks in 5.0s</div>
-                    </div>
                 </div>
             </section>
         </div>
@@ -882,8 +828,8 @@
     <div id="faceModal" class="modal-backdrop" role="dialog" aria-modal="true">
         <div class="modal-box">
             <div class="modal-head">
-                <h3>🔒 Live Face Verification</h3>
-                <button type="button" class="btn-modal-close" onclick="closeFaceModal()">✕</button>
+                <h3>🔒 Instant Face Verification</h3>
+                <button type="button" class="btn-modal-close" onclick="cancelFaceModal()">✕</button>
             </div>
             <div id="modalVerdict" class="verdict-box"></div>
             <div class="cam-box">
@@ -891,9 +837,6 @@
                 <div id="faceOval" class="face-oval"></div>
             </div>
             <div id="modalInfo" style="font-size:0.84rem; font-weight:700; color:#f3f7f5;">Look straight at the camera...</div>
-            <div id="modalTimer" style="margin-top:5px; font-family:var(--font-mono); font-size:0.72rem; color:var(--gold-soft);">
-                Timeout: 7.0s
-            </div>
         </div>
     </div>
 
@@ -928,9 +871,13 @@
     <script>
         const DEFAULT_AVATAR = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150' viewBox='0 0 150 150'%3E%3Crect width='150' height='150' fill='%23e2e8f0'/%3E%3Ccircle cx='75' cy='58' r='26' fill='%23059669' opacity='0.65'/%3E%3Cpath d='M28 134c4-24 24-38 47-38s43 14 47 38' fill='%23059669' opacity='0.65'/%3E%3C/svg%3E";
         const GRACE_PERIOD_MS = 15 * 60 * 1000;
-        const DISPLAY_HOLD_MS = 5000;
-        const FACE_MATCH_THRESHOLD = 0.52;
-        const FACE_TIMEOUT_MS = 7000;
+        const FACE_MATCH_THRESHOLD = 0.54;
+        const FACE_TIMEOUT_MS = 3000;       // Fast 3.0s face check window
+        const FAST_DETECTOR_OPTIONS = () => new faceapi.TinyFaceDetectorOptions({
+            inputSize: 160,
+            scoreThreshold: 0.42
+        });
+
         const MODEL_URLS = [
             './models/',
             'https://cdn.jsdelivr.net/gh/vladmandic/face-api/model/',
@@ -949,14 +896,14 @@
 
         let allMembers = [];
         let modelsReady = false;
+        let activeBackend = 'none';
         let lockedTeacher = null;
         let activeSubjectObj = null;
         let graceStartTime = null;
         let autoAbsentApplied = false;
         let coveredStudents = [];
 
-        let isHoldingNextScan = false;
-        let holdIntervalId = null;
+        let isVerifyingFace = false;
         let pendingCandidate = null;
 
         let html5Qr = null;
@@ -965,9 +912,13 @@
         let lastCodeAt = 0;
 
         let faceStream = null;
-        let faceScanTimer = null;
-        let faceCountdownTimer = null;
+        let faceLoopActive = false;
         let faceBusy = false;
+
+        const fastFaceCanvas = document.createElement('canvas');
+        fastFaceCanvas.width = 240;
+        fastFaceCanvas.height = 180;
+        const fastFaceCtx = fastFaceCanvas.getContext('2d', { willReadFrequently: false });
 
         let sessionRecords = {
             present: [],
@@ -1033,7 +984,8 @@
                         subjects: Array.isArray(m.Subjects) ? m.Subjects : (Array.isArray(m.subjects) ? m.subjects : []),
                         faceDescriptor: Array.isArray(m.FaceDescriptor) && m.FaceDescriptor.length === 128
                             ? new Float32Array(m.FaceDescriptor)
-                            : null
+                            : null,
+                        _descPromise: null
                     }));
                 }
             } catch (err) {
@@ -1044,50 +996,79 @@
         async function waitFaceApi(timeoutMs = 5000) {
             const start = Date.now();
             while (typeof faceapi === 'undefined' && Date.now() - start < timeoutMs) {
-                await new Promise(r => setTimeout(r, 150));
+                await new Promise(r => setTimeout(r, 60));
             }
             return typeof faceapi !== 'undefined';
         }
 
-        async function initCpuBackend() {
+        async function initFastBackend() {
             if (!faceapi || !faceapi.tf) return false;
-            try {
-                await faceapi.tf.ready();
-                const backend = faceapi.tf.getBackend();
-                if (!backend || backend === 'webgl') {
-                    await faceapi.tf.setBackend('cpu');
-                    await faceapi.tf.ready();
-                }
-                return true;
-            } catch (_) {
+            for (const target of ['webgl', 'cpu']) {
                 try {
-                    await faceapi.tf.setBackend('cpu');
+                    await faceapi.tf.setBackend(target);
                     await faceapi.tf.ready();
+                    activeBackend = faceapi.tf.getBackend() || target;
                     return true;
-                } catch (__) {
-                    return false;
-                }
+                } catch (_) {}
             }
+            return false;
+        }
+
+        async function warmUpNeuralEngine() {
+            try {
+                const warmCanvas = document.createElement('canvas');
+                warmCanvas.width = 160;
+                warmCanvas.height = 160;
+                const wctx = warmCanvas.getContext('2d');
+                wctx.fillStyle = '#111111';
+                wctx.fillRect(0, 0, 160, 160);
+                await faceapi
+                    .detectSingleFace(warmCanvas, FAST_DETECTOR_OPTIONS())
+                    .withFaceLandmarks(true)
+                    .withFaceDescriptor();
+            } catch (_) {}
         }
 
         async function loadFaceModels() {
+            const badge = document.getElementById('faceEngineBadge');
             const apiOk = await waitFaceApi(5000);
-            if (!apiOk) return false;
-            const cpuOk = await initCpuBackend();
-            if (!cpuOk) return false;
+            if (!apiOk) {
+                badge.textContent = 'AI OFFLINE';
+                return false;
+            }
+            const backendOk = await initFastBackend();
+            if (!backendOk) {
+                badge.textContent = 'AI OFFLINE';
+                return false;
+            }
 
             for (const url of MODEL_URLS) {
                 try {
                     await Promise.all([
                         faceapi.nets.tinyFaceDetector.loadFromUri(url),
-                        faceapi.nets.faceLandmark68Net.loadFromUri(url),
+                        faceapi.nets.faceLandmark68TinyNet.loadFromUri(url),
                         faceapi.nets.faceRecognitionNet.loadFromUri(url)
                     ]);
+                    await warmUpNeuralEngine();
                     modelsReady = true;
+                    badge.textContent = `FAST AI READY (${activeBackend.toUpperCase()})`;
+                    badge.classList.add('ready');
                     return true;
                 } catch (_) {}
             }
+            badge.textContent = 'AI LOAD FAILED';
             return false;
+        }
+
+        async function precomputeDescriptorsInBackground(membersList) {
+            if (!modelsReady || !Array.isArray(membersList)) return;
+            for (const m of membersList) {
+                if (m.faceDescriptor || !m.photo || m.photo.startsWith('data:image/svg+xml')) continue;
+                try {
+                    await getReferenceDescriptor(m);
+                    await new Promise(r => setTimeout(r, 25));
+                } catch (_) {}
+            }
         }
 
         function isTeacherRecord(member) {
@@ -1196,70 +1177,33 @@
                 `Teacher: ${lockedTeacher.name} | Schedule: ${activeSubjectObj.label}`;
 
             coveredStudents = allMembers.filter(m => isStudentMatchingSchedule(m, lockedTeacher, activeSubjectObj));
+            precomputeDescriptorsInBackground(coveredStudents);
         }
 
-        function start5SecondHold(onComplete) {
-            isHoldingNextScan = true;
-            const holdOverlay = document.getElementById('holdOverlay');
-            const holdText = document.getElementById('holdCountdownText');
-            const timerWrap = document.getElementById('nextTimerWrap');
-            const timerFill = document.getElementById('nextTimerFill');
-            const timerLabel = document.getElementById('nextTimerLabel');
-
-            holdOverlay.classList.add('active');
-            timerWrap.classList.remove('hidden');
-            timerFill.style.width = '100%';
-
-            const startTs = Date.now();
-            if (holdIntervalId) clearInterval(holdIntervalId);
-
-            holdIntervalId = setInterval(() => {
-                const elapsed = Date.now() - startTs;
-                const remaining = Math.max(0, (DISPLAY_HOLD_MS - elapsed) / 1000);
-                const pct = Math.max(0, 100 - (elapsed / DISPLAY_HOLD_MS) * 100);
-
-                holdText.textContent = `Next person can scan in ${remaining.toFixed(1)}s...`;
-                timerFill.style.width = `${pct}%`;
-                timerLabel.textContent = `Next scan unlocks in ${remaining.toFixed(1)}s`;
-
-                if (elapsed >= DISPLAY_HOLD_MS) {
-                    clearInterval(holdIntervalId);
-                    holdIntervalId = null;
-                    isHoldingNextScan = false;
-                    holdOverlay.classList.remove('active');
-                    timerWrap.classList.add('hidden');
-                    if (typeof onComplete === 'function') onComplete();
+        function pauseQrScanner() {
+            try {
+                if (html5Qr && typeof html5Qr.pause === 'function') {
+                    html5Qr.pause(true);
                 }
-            }, 100);
+            } catch (_) {}
         }
 
-        function resetDisplayCardForNextStudent() {
-            if (!lockedTeacher) {
-                document.getElementById('dispAvatar').src = DEFAULT_AVATAR;
-                document.getElementById('dispName').textContent = 'Awaiting Teacher Scan';
-                document.getElementById('dispMeta').textContent = 'Scan a Teacher QR code or School ID to start the class session.';
-                document.getElementById('dispStatusPill').className = 'result-pill teacher';
-                document.getElementById('dispStatusPill').textContent = 'TEACHER SCAN FIRST';
-                return;
-            }
-
-            document.getElementById('dispAvatar').src = DEFAULT_AVATAR;
-            document.getElementById('dispName').textContent = 'Ready for Next Student';
-            document.getElementById('dispMeta').textContent = activeSubjectObj
-                ? `Schedule: ${activeSubjectObj.label} · Scan Student QR or ID`
-                : 'Select subject schedule above to begin student scanning.';
-            document.getElementById('dispStatusPill').className = 'result-pill present';
-            document.getElementById('dispStatusPill').textContent = 'SCANNER READY';
+        function resumeQrScanner() {
+            try {
+                if (html5Qr && typeof html5Qr.resume === 'function') {
+                    html5Qr.resume();
+                }
+            } catch (_) {}
         }
 
         async function scanById(rawId) {
-            if (isHoldingNextScan) return;
+            if (isVerifyingFace) return;
 
             const code = String(rawId || '').trim().toUpperCase();
             if (!code) return;
 
             const now = Date.now();
-            if (code === lastCode && now - lastCodeAt < 2200) return;
+            if (code === lastCode && now - lastCodeAt < 1200) return;
             lastCode = code;
             lastCodeAt = now;
 
@@ -1287,8 +1231,10 @@
                             guardian: data.guardian || 'N/A',
                             photo: data.photo || DEFAULT_AVATAR,
                             subjects: [],
-                            faceDescriptor: null
+                            faceDescriptor: null,
+                            _descPromise: null
                         };
+                        allMembers.push(member);
                     }
                 } catch (_) {}
             }
@@ -1357,30 +1303,42 @@
             if (member.faceDescriptor && member.faceDescriptor.length === 128) {
                 return member.faceDescriptor;
             }
+            if (member._descPromise) {
+                return member._descPromise;
+            }
             if (!member.photo || member.photo.startsWith('data:image/svg+xml')) {
                 return null;
             }
-            const img = await faceapi.fetchImage(member.photo);
-            const det = await faceapi
-                .detectSingleFace(img, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.35 }))
-                .withFaceLandmarks()
-                .withFaceDescriptor();
-            if (det) {
-                member.faceDescriptor = det.descriptor;
-                return det.descriptor;
-            }
-            return null;
+
+            member._descPromise = (async () => {
+                try {
+                    const img = await faceapi.fetchImage(member.photo);
+                    const refCanvas = document.createElement('canvas');
+                    const scale = Math.min(1, 256 / Math.max(img.width || 256, img.height || 256));
+                    refCanvas.width = Math.max(96, Math.round((img.width || 256) * scale));
+                    refCanvas.height = Math.max(96, Math.round((img.height || 256) * scale));
+                    refCanvas.getContext('2d').drawImage(img, 0, 0, refCanvas.width, refCanvas.height);
+
+                    const det = await faceapi
+                        .detectSingleFace(refCanvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.35 }))
+                        .withFaceLandmarks(true)
+                        .withFaceDescriptor();
+
+                    if (det) {
+                        member.faceDescriptor = det.descriptor;
+                        return det.descriptor;
+                    }
+                } catch (_) {}
+                return null;
+            })();
+
+            const desc = await member._descPromise;
+            member._descPromise = null;
+            return desc;
         }
 
-        function clearFaceTimers() {
-            if (faceScanTimer) {
-                clearInterval(faceScanTimer);
-                faceScanTimer = null;
-            }
-            if (faceCountdownTimer) {
-                clearInterval(faceCountdownTimer);
-                faceCountdownTimer = null;
-            }
+        function stopFaceLoop() {
+            faceLoopActive = false;
             faceBusy = false;
         }
 
@@ -1394,37 +1352,37 @@
         }
 
         function closeFaceModal() {
-            clearFaceTimers();
+            stopFaceLoop();
             stopFaceStream();
+            isVerifyingFace = false;
             document.getElementById('faceModal').classList.remove('active');
+            resumeQrScanner();
+        }
+
+        function cancelFaceModal() {
+            pendingCandidate = null;
+            closeFaceModal();
         }
 
         async function startLiveFaceVerification() {
             if (!pendingCandidate) return;
+            isVerifyingFace = true;
+            pauseQrScanner();
 
             if (!modelsReady) {
                 const ok = await loadFaceModels();
                 if (!ok) {
+                    isVerifyingFace = false;
+                    resumeQrScanner();
                     await finalizeVerifiedScan(null);
                     return;
                 }
-            }
-
-            let refDesc = null;
-            try {
-                refDesc = await getReferenceDescriptor(pendingCandidate.member);
-            } catch (_) {}
-
-            if (!refDesc) {
-                await finalizeVerifiedScan(null);
-                return;
             }
 
             const modal = document.getElementById('faceModal');
             const verdict = document.getElementById('modalVerdict');
             const oval = document.getElementById('faceOval');
             const info = document.getElementById('modalInfo');
-            const timerEl = document.getElementById('modalTimer');
             const video = document.getElementById('faceVideo');
 
             verdict.className = 'verdict-box';
@@ -1433,79 +1391,96 @@
             info.textContent = `Verifying ${pendingCandidate.member.name}...`;
             modal.classList.add('active');
 
+            let refDesc = null;
             try {
                 stopFaceStream();
-                faceStream = await navigator.mediaDevices.getUserMedia({
-                    video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+                const streamPromise = navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: 'user',
+                        width: { ideal: 320, max: 480 },
+                        height: { ideal: 240, max: 360 },
+                        frameRate: { ideal: 30 }
+                    },
                     audio: false
                 });
+                const descPromise = getReferenceDescriptor(pendingCandidate.member);
+
+                const [stream, resolvedDesc] = await Promise.all([streamPromise, descPromise]);
+                refDesc = resolvedDesc;
+
+                if (!refDesc) {
+                    stream.getTracks().forEach(t => t.stop());
+                    closeFaceModal();
+                    await finalizeVerifiedScan(null);
+                    return;
+                }
+
+                faceStream = stream;
                 video.srcObject = faceStream;
                 await video.play();
             } catch (_) {
-                closeFaceModal();
-                pendingCandidate = null;
-                resetDisplayCardForNextStudent();
+                cancelFaceModal();
                 return;
             }
 
             const startTs = Date.now();
-            faceCountdownTimer = setInterval(() => {
-                const left = Math.max(0, (FACE_TIMEOUT_MS - (Date.now() - startTs)) / 1000);
-                timerEl.textContent = `Timeout: ${left.toFixed(1)}s`;
-            }, 100);
+            faceLoopActive = true;
 
-            faceScanTimer = setInterval(async () => {
-                if (faceBusy || !pendingCandidate) return;
-                const elapsed = Date.now() - startTs;
+            const runFastDetectionLoop = async () => {
+                if (!faceLoopActive || !pendingCandidate) return;
 
-                if (elapsed >= FACE_TIMEOUT_MS) {
-                    clearFaceTimers();
+                if (Date.now() - startTs >= FACE_TIMEOUT_MS) {
+                    stopFaceLoop();
                     oval.className = 'face-oval fail';
                     verdict.className = 'verdict-box fail';
                     verdict.textContent = '✕ FACE MISMATCH — TRY AGAIN';
                     info.textContent = 'Face did not match enrolled photo.';
                     setTimeout(() => {
-                        closeFaceModal();
-                        pendingCandidate = null;
-                        resetDisplayCardForNextStudent();
-                    }, 1200);
+                        cancelFaceModal();
+                    }, 350);
                     return;
                 }
 
-                faceBusy = true;
-                try {
-                    if (video.readyState < 2) {
-                        faceBusy = false;
-                        return;
-                    }
-                    const det = await faceapi
-                        .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }))
-                        .withFaceLandmarks()
-                        .withFaceDescriptor();
+                if (!faceBusy && video.readyState >= 2) {
+                    faceBusy = true;
+                    try {
+                        fastFaceCtx.drawImage(video, 0, 0, fastFaceCanvas.width, fastFaceCanvas.height);
 
-                    if (!det) {
-                        info.textContent = 'Center face inside oval guide...';
-                        faceBusy = false;
-                        return;
-                    }
+                        const det = await faceapi
+                            .detectSingleFace(fastFaceCanvas, FAST_DETECTOR_OPTIONS())
+                            .withFaceLandmarks(true)
+                            .withFaceDescriptor();
 
-                    const dist = faceapi.euclideanDistance(refDesc, det.descriptor);
-                    if (dist <= FACE_MATCH_THRESHOLD) {
-                        clearFaceTimers();
-                        const pct = Math.round((1 - dist) * 100);
-                        oval.className = 'face-oval ok';
-                        verdict.className = 'verdict-box ok';
-                        verdict.textContent = `✓ VERIFIED (${pct}% MATCH)`;
-                        info.textContent = 'Identity confirmed!';
-                        setTimeout(async () => {
-                            closeFaceModal();
-                            await finalizeVerifiedScan(pct);
-                        }, 700);
-                        return;
-                    }
-                } catch (_) {}
-                faceBusy = false;
-            }, 420);
+                        if (!faceLoopActive || !pendingCandidate) return;
+
+                        if (!det) {
+                            info.textContent = 'Center face inside oval guide...';
+                        } else {
+                            const dist = faceapi.euclideanDistance(refDesc, det.descriptor);
+                            if (dist <= FACE_MATCH_THRESHOLD) {
+                                stopFaceLoop();
+                                const pct = Math.round((1 - dist) * 100);
+                                oval.className = 'face-oval ok';
+                                verdict.className = 'verdict-box ok';
+                                verdict.textContent = `✓ VERIFIED (${pct}% MATCH)`;
+                                info.textContent = 'Identity confirmed!';
+                                closeFaceModal();
+                                await finalizeVerifiedScan(pct);
+                                return;
+                            } else {
+                                info.textContent = 'Hold steady, matching face...';
+                            }
+                        }
+                    } catch (_) {}
+                    faceBusy = false;
+                }
+
+                if (faceLoopActive) {
+                    setTimeout(runFastDetectionLoop, 40);
+                }
+            };
+
+            runFastDetectionLoop();
         }
 
         async function finalizeVerifiedScan(similarity) {
@@ -1527,17 +1502,13 @@
                 document.getElementById('dispStatusPill').textContent = 'TEACHER SESSION STARTED';
 
                 populateTeacherSubjects(member);
-
-                start5SecondHold(() => {
-                    if (activeSubjectObj) resetDisplayCardForNextStudent();
-                });
                 return;
             }
 
             const graceExpired = graceStartTime && (Date.now() - graceStartTime > GRACE_PERIOD_MS);
             const autoStatus = graceExpired ? 'LATE' : 'PRESENT';
 
-            await logAttendanceToServer(member, autoStatus, similarity);
+            logAttendanceToServer(member, autoStatus, similarity);
 
             const entry = {
                 id: member.id,
@@ -1561,14 +1532,9 @@
             document.getElementById('dispAvatar').src = member.photo || DEFAULT_AVATAR;
             document.getElementById('dispName').textContent = member.name;
             document.getElementById('dispMeta').textContent = `${member.id} · ${member.dept || 'Student'} · Logged at ${timeNow}`;
-            document.getElementById('holdTitle').textContent = `${member.name} — ${autoStatus}`;
 
             updateSidebarCounter();
             renderSummaryLists();
-
-            start5SecondHold(() => {
-                resetDisplayCardForNextStudent();
-            });
         }
 
         async function applyAutomaticGraceExpiry() {
@@ -1653,11 +1619,14 @@
         window.addEventListener('DOMContentLoaded', async () => {
             updateClockAndGrace();
             setInterval(updateClockAndGrace, 1000);
-            await loadMembers();
-            await loadFaceModels();
+
+            await Promise.all([loadMembers(), loadFaceModels()]);
+
+            const teachers = allMembers.filter(isTeacherRecord);
+            precomputeDescriptorsInBackground(teachers);
 
             if (!qrStarted && typeof Html5QrcodeScanner !== 'undefined') {
-                html5Qr = new Html5QrcodeScanner('reader', { fps: 15, qrbox: { width: 220, height: 220 } });
+                html5Qr = new Html5QrcodeScanner('reader', { fps: 20, qrbox: { width: 220, height: 220 } });
                 html5Qr.render((decoded) => scanById(decoded));
                 qrStarted = true;
             }
