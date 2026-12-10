@@ -116,6 +116,13 @@ async function initExtraTables() {
             )
         `);
 
+        // Add timestamp columns without deleting or rewriting existing teacher history.
+        await ensureColumn(connection, 'teacher_logs', 'start_timestamp', 'BIGINT NULL');
+        await ensureColumn(connection, 'teacher_logs', 'end_timestamp', 'BIGINT NULL');
+        await ensureColumn(connection, 'teacher_logs', 'scheduled_end_timestamp', 'BIGINT NULL');
+        await ensureColumn(connection, 'teacher_logs', 'scheduled_end_time', "VARCHAR(30) NOT NULL DEFAULT ''");
+        await ensureColumn(connection, 'teacher_logs', 'updated_at_ms', 'BIGINT NULL');
+
         await connection.query(`
             CREATE TABLE IF NOT EXISTS master_students (
                 id INT AUTO_INCREMENT PRIMARY KEY,
@@ -487,11 +494,53 @@ app.get('/api/attendance', (req, res) => {
     });
 });
 
-app.get('/api/teacher-logs', (req, res) => {
-    db.query('SELECT * FROM teacher_logs ORDER BY id DESC', (err, rows) => {
-        if (err) {
-            return res.json({ success: true, logs: [] });
-        }
+function teacherClockLabel(timestamp) {
+    const value = Number(timestamp);
+    if (!Number.isFinite(value) || value <= 0) return '';
+    return new Date(value).toLocaleTimeString('en-PH', {
+        timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit', second: '2-digit'
+    });
+}
+
+function teacherDateLabel(timestamp) {
+    const value = Number(timestamp);
+    if (!Number.isFinite(value) || value <= 0) return getPhilippineDateTime().date;
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).formatToParts(new Date(value)).reduce((acc, part) => {
+        if (part.type !== 'literal') acc[part.type] = part.value;
+        return acc;
+    }, {});
+    return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+// The server is authoritative for auto scan-out. This also closes sessions if
+// the scanner browser is closed or the admin page is not currently open.
+async function closeOverdueTeacherLogs() {
+    const now = Date.now();
+    const [dueRows] = await dbPromise.query(`
+        SELECT id, scheduled_end_timestamp
+        FROM teacher_logs
+        WHERE (end_timestamp IS NULL OR end_timestamp = 0)
+          AND scheduled_end_timestamp IS NOT NULL
+          AND scheduled_end_timestamp > 0
+          AND scheduled_end_timestamp <= ?
+    `, [now]);
+    for (const row of dueRows) {
+        const scheduledEnd = Number(row.scheduled_end_timestamp);
+        await dbPromise.query(`
+            UPDATE teacher_logs
+            SET end_timestamp = ?, end_time = ?, updated_at_ms = ?
+            WHERE id = ? AND (end_timestamp IS NULL OR end_timestamp = 0)
+        `, [scheduledEnd, teacherClockLabel(scheduledEnd), now, row.id]);
+    }
+    return dueRows.length;
+}
+
+app.get('/api/teacher-logs', async (req, res) => {
+    try {
+        await closeOverdueTeacherLogs();
+        const [rows] = await dbPromise.query('SELECT * FROM teacher_logs ORDER BY id DESC');
         const logs = rows.map((r) => ({
             id: r.log_key || String(r.id),
             teacherId: r.teacher_id || '',
@@ -500,65 +549,114 @@ app.get('/api/teacher-logs', (req, res) => {
             subject: r.subject || '',
             startTime: r.start_time || '',
             endTime: r.end_time || '',
-            date: r.log_date || ''
+            date: r.log_date || '',
+            startTimestamp: Number(r.start_timestamp || 0) || null,
+            endTimestamp: Number(r.end_timestamp || 0) || null,
+            scheduledEndTimestamp: Number(r.scheduled_end_timestamp || 0) || null,
+            scheduledEndTime: r.scheduled_end_time || '',
+            updatedAt: Number(r.updated_at_ms || 0) || null,
+            status: r.end_timestamp ? 'Completed' : 'In Room'
         }));
-        res.json({ success: true, logs });
-    });
+        return res.json({ success: true, logs });
+    } catch (err) {
+        console.error('Error loading teacher logs:', err);
+        return res.status(500).json({ success: false, error: 'Error loading teacher logs.' });
+    }
 });
 
-app.post('/api/teacher-logs', (req, res) => {
-    const teacherId = String(req.body.teacher_id || '').trim().toUpperCase();
-    const teacherName = String(req.body.teacher_name || '').trim();
-    const room = String(req.body.room || '').trim();
-    const subject = String(req.body.subject || '').trim();
-    const action = String(req.body.action || 'IN').trim().toUpperCase();
-    const timeVal = String(req.body.time || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })).trim();
-    const logDate = String(req.body.date || new Date().toISOString().slice(0, 10)).trim();
+app.post('/api/teacher-logs', async (req, res) => {
+    const body = req.body || {};
+    const teacherId = String(body.teacherId || body.teacher_id || '').trim().toUpperCase();
+    const teacherName = String(body.teacherName || body.teacher_name || '').trim();
+    const room = String(body.room || '').trim();
+    const subject = String(body.subject || '').trim();
+    const rawAction = String(body.action || 'IN').trim().toLowerCase();
+    const action = ({ in: 'start', start: 'start', out: 'end', end: 'end', update: 'update' })[rawAction] || rawAction;
+    const eventAt = Number(body.eventAt || body.endTimestamp || body.startTimestamp || Date.now());
+    const validEventAt = Number.isFinite(eventAt) && eventAt > 0 ? eventAt : Date.now();
+    const logDate = String(body.date || teacherDateLabel(validEventAt)).trim();
+    const logKey = String(body.id || body.log_key || `TL-${teacherId || 'TEACHER'}-${validEventAt}`).trim();
+    const startTimestamp = Number(body.startTimestamp || validEventAt);
+    const scheduledEndTimestamp = Number(body.scheduledEndTimestamp || 0) || null;
+    const startTime = String(body.startTime || teacherClockLabel(startTimestamp)).trim();
+    const endTimestamp = Number(body.endTimestamp || validEventAt);
+    const endTime = String(body.endTime || teacherClockLabel(endTimestamp)).trim();
 
     if (!teacherName) {
         return res.status(400).json({ success: false, error: 'Teacher name is required.' });
     }
 
-    if (action === 'OUT') {
-        const updateSql = `
-            UPDATE teacher_logs
-            SET end_time = ?, room = IF(? != '', ?, room), subject = IF(? != '', ?, subject)
-            WHERE (UPPER(teacher_id) = ? OR LOWER(teacher_name) = LOWER(?)) AND (end_time = '' OR end_time IS NULL)
-            ORDER BY id DESC LIMIT 1
-        `;
-        db.query(updateSql, [timeVal, room, room, subject, subject, teacherId, teacherName], (err, result) => {
-            if (err) {
-                console.error('Error updating teacher OUT log:', err);
-                return res.status(500).json({ success: false, error: 'Failed to update teacher scan-out.' });
+    try {
+        if (action === 'start') {
+            await dbPromise.query(`
+                INSERT INTO teacher_logs
+                    (log_key, teacher_id, teacher_name, room, subject, start_time, end_time, log_date,
+                     start_timestamp, end_timestamp, scheduled_end_timestamp, scheduled_end_time, updated_at_ms)
+                VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, NULL, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE
+                    teacher_id = VALUES(teacher_id), teacher_name = VALUES(teacher_name),
+                    room = VALUES(room), subject = VALUES(subject),
+                    start_time = VALUES(start_time), log_date = VALUES(log_date),
+                    start_timestamp = VALUES(start_timestamp),
+                    scheduled_end_timestamp = VALUES(scheduled_end_timestamp),
+                    scheduled_end_time = VALUES(scheduled_end_time), updated_at_ms = VALUES(updated_at_ms)
+            `, [logKey, teacherId, teacherName, room, subject, startTime, logDate,
+                startTimestamp, scheduledEndTimestamp, String(body.scheduledEndTime || ''), Date.now()]);
+            return res.json({ success: true, message: 'Teacher session started.', id: logKey });
+        }
+
+        if (action === 'update') {
+            const [result] = await dbPromise.query(`
+                UPDATE teacher_logs
+                SET room = ?, subject = ?, scheduled_end_timestamp = ?, scheduled_end_time = ?, updated_at_ms = ?
+                WHERE log_key = ? AND (end_timestamp IS NULL OR end_timestamp = 0)
+            `, [room, subject, scheduledEndTimestamp, String(body.scheduledEndTime || ''), Date.now(), logKey]);
+            if (!result.affectedRows) {
+                return res.status(404).json({ success: false, error: 'Active teacher session was not found to update.' });
             }
-            if (result.affectedRows > 0) {
-                return res.json({ success: true, message: 'Teacher scan-out recorded.' });
+            return res.json({ success: true, message: 'Teacher session updated.', id: logKey });
+        }
+
+        if (action === 'end') {
+            let result;
+            if (body.id || body.log_key) {
+                [result] = await dbPromise.query(`
+                    UPDATE teacher_logs
+                    SET end_timestamp = ?, end_time = ?, updated_at_ms = ?
+                    WHERE log_key = ? AND (end_timestamp IS NULL OR end_timestamp = 0)
+                `, [endTimestamp, endTime, Date.now(), logKey]);
+            } else {
+                [result] = await dbPromise.query(`
+                    UPDATE teacher_logs
+                    SET end_timestamp = ?, end_time = ?, updated_at_ms = ?
+                    WHERE (UPPER(teacher_id) = ? OR LOWER(teacher_name) = LOWER(?))
+                      AND (end_timestamp IS NULL OR end_timestamp = 0)
+                    ORDER BY id DESC LIMIT 1
+                `, [endTimestamp, endTime, Date.now(), teacherId, teacherName]);
             }
-            const logKey = `TL-${Date.now()}`;
-            db.query(
-                'INSERT INTO teacher_logs (log_key, teacher_id, teacher_name, room, subject, start_time, end_time, log_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-                [logKey, teacherId, teacherName, room, subject, '-', timeVal, logDate],
-                (insErr) => {
-                    if (insErr) {
-                        return res.status(500).json({ success: false, error: 'Failed to save teacher scan-out.' });
-                    }
-                    return res.json({ success: true, message: 'Teacher scan-out saved.' });
-                }
-            );
-        });
-    } else {
-        const logKey = `TL-${Date.now()}`;
-        const insertSql = `
-            INSERT INTO teacher_logs (log_key, teacher_id, teacher_name, room, subject, start_time, end_time, log_date)
-            VALUES (?, ?, ?, ?, ?, ?, '', ?)
-        `;
-        db.query(insertSql, [logKey, teacherId, teacherName, room, subject, timeVal, logDate], (err) => {
-            if (err) {
-                console.error('Error saving teacher IN log:', err);
-                return res.status(500).json({ success: false, error: 'Failed to save teacher scan-in.' });
+            if (!result.affectedRows) {
+                return res.status(404).json({ success: false, error: 'No active teacher session was found to complete.' });
             }
-            return res.json({ success: true, message: 'Teacher scan-in recorded.' });
-        });
+            return res.json({ success: true, message: 'Teacher session completed.', id: logKey });
+        }
+
+        // Backward compatibility for older scanner builds that send IN / OUT.
+        if (rawAction === 'in') {
+            const legacyKey = logKey;
+            await dbPromise.query(`
+                INSERT INTO teacher_logs
+                    (log_key, teacher_id, teacher_name, room, subject, start_time, end_time, log_date,
+                     start_timestamp, scheduled_end_timestamp, updated_at_ms)
+                VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)
+            `, [legacyKey, teacherId, teacherName, room, subject, startTime, logDate,
+                startTimestamp, scheduledEndTimestamp, Date.now()]);
+            return res.json({ success: true, message: 'Teacher scan-in recorded.', id: legacyKey });
+        }
+
+        return res.status(400).json({ success: false, error: 'Unsupported teacher log action.' });
+    } catch (err) {
+        console.error('Error saving teacher log:', err);
+        return res.status(500).json({ success: false, error: 'Failed to save teacher session.' });
     }
 });
 
@@ -1088,6 +1186,10 @@ async function startServer() {
             console.log(`Local:   http://localhost:${PORT}/`);
             console.log(`Network: http://${getLocalIP()}:${PORT}/`);
         });
+        const teacherAutoCloseInterval = setInterval(() => {
+            closeOverdueTeacherLogs().catch((err) => console.error('Teacher auto scan-out check failed:', err));
+        }, 15000);
+        if (typeof teacherAutoCloseInterval.unref === 'function') teacherAutoCloseInterval.unref();
     } catch (err) {
         console.error('❌ Database initialization failed. Server was not started:', err);
         process.exit(1);

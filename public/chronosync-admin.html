@@ -2498,82 +2498,45 @@
       return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
     }
 
-    // Teachers are recorded automatically from the scanner (attendance feed):
-    //   1st scan of the day  -> class starts (room is auto-assigned, default = Faculty Room)
-    //   next scan            -> class ends (scan-out)
-    //   scan of a different subject -> previous class is closed, a new class starts
-    // The history is rebuilt on every sync, so it never creates duplicates.
+    // Teacher sessions are written explicitly by the scanner, not inferred from student attendance scans.
     function syncTeachersFromAttendance() {
-      const teachersById = new Map(getTeachers().map((t) => [String(t.id).toLowerCase(), t]));
-      const isTeacherRow = (row) => {
-        const mid = String(row.member_id || "");
-        return teachersById.has(mid.toLowerCase()) ||
-          String(row.role || "").toLowerCase().includes("teacher") ||
-          mid.toUpperCase().startsWith("TCH");
-      };
-
-      const scans = allAttendance
-        .filter(isTeacherRow)
-        .map((row, i) => ({ row, i, date: toIso(row.scan_date), mins: parseClockMinutes(row.scan_time) }))
-        .sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0) || ((x.mins ?? 0) - (y.mins ?? 0)) || (x.i - y.i));
-
-      const autoLogs = [];
-      const openByTeacher = new Map();
-      const OUT_RE = /(^|[^A-Z])(OUT|TIME[_ -]?OUT|SCAN[_ -]?OUT|CHECK[_ -]?OUT)([^A-Z]|$)/;
-
-      scans.forEach(({ row, date }, idx) => {
-        const mid = String(row.member_id || "-");
-        const teacher = teachersById.get(mid.toLowerCase());
-        const time = row.scan_time || "";
-        const mapKey = `${mid.toLowerCase()}__${date}`;
-        const open = openByTeacher.get(mapKey);
-        const marker = String(row.action || row.scan_type || row.type || row.direction || row.log_type || "").toUpperCase();
-        const room = row.room_name || row.room || (teacher ? teacher.room : "") || DEFAULT_TEACHER_ROOM;
-        const subjectRaw = row.subject_name || row.subject || (teacher && teacher.subject !== "Not set" ? teacher.subject : "") || "";
-        const startNew = () => {
-          const log = {
-            _auto: true,
-            id: `TL-AUTO-${mid}-${date}-${idx}`,
-            teacherId: mid,
-            teacherName: row.name || row.teacher_name || (teacher ? teacher.name : "Teacher"),
-            room,
-            subject: subjectRaw || "—",
-            startTime: time || nowTime(),
-            endTime: row.time_out || row.end_time || "",
-            date
-          };
-          autoLogs.push(log);
-          openByTeacher.set(mapKey, log);
-        };
-
-        if (OUT_RE.test(marker)) {
-          if (open && !open.endTime) open.endTime = time || nowTime();
-          return;
+      try {
+        const cached = JSON.parse(localStorage.getItem("cs_teacher_logs") || "[]");
+        if (Array.isArray(cached)) {
+          cached.forEach((log) => {
+            const existing = allTeacherLogs.find((x) => String(x.id || "") === String(log.id || "") || (
+              String(x.teacherId || "").toLowerCase() === String(log.teacherId || "").toLowerCase() &&
+              toIso(x.date) === toIso(log.date) && x.startTimestamp && Number(x.startTimestamp) === Number(log.startTimestamp)
+            ));
+            if (existing) {
+              const cachedAt = Number(log.updatedAt || log.endTimestamp || log.startTimestamp || 0);
+              const existingAt = Number(existing.updatedAt || existing.endTimestamp || existing.startTimestamp || 0);
+              if (cachedAt >= existingAt) Object.assign(existing, log);
+            } else allTeacherLogs.push(log);
+          });
         }
-        if (!open || open.endTime) { startNew(); return; }
-        const sameSubject = !subjectRaw || open.subject === "—" || open.subject === subjectRaw;
-        if (!sameSubject) {
-          open.endTime = time || nowTime();
-          startNew();
-        } else if (time && time !== open.startTime) {
-          open.endTime = time;
-        }
-      });
+      } catch (_) {}
+      saveTeacherCache();
+    }
 
-      // Keep logs that came from the server; replace only the auto-generated ones.
-      const kept = allTeacherLogs.filter((l) => !l._auto);
-      autoLogs.forEach((log) => {
-        const existing = kept.find((l) =>
-          String(l.teacherId || "").toLowerCase() === log.teacherId.toLowerCase() &&
-          toIso(l.date) === log.date && l.startTime === log.startTime);
-        if (existing) {
-          if (!existing.endTime && log.endTime) existing.endTime = log.endTime;
-          if (!existing.room || existing.room === "Assigned Room") existing.room = log.room;
-        } else {
-          kept.push(log);
+    async function closeOverdueTeacherSessions() {
+      const now = Date.now();
+      for (const log of allTeacherLogs) {
+        const scheduled = Number(log.scheduledEndTimestamp || 0);
+        if (log.endTimestamp || !scheduled || scheduled > now) continue;
+        log.endTimestamp = scheduled;
+        log.endTime = new Date(scheduled).toLocaleTimeString("en-PH", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        log.status = "Completed";
+        log.updatedAt = now;
+        if (!log._adminCloseSent) {
+          log._adminCloseSent = true;
+          fetch("/api/teacher-logs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "end", ...log, eventAt: now })
+          }).catch(() => { log._adminCloseSent = false; });
         }
-      });
-      allTeacherLogs = kept;
+      }
       saveTeacherCache();
     }
 
@@ -2652,6 +2615,7 @@
       }
       initialSyncDone = true;
       syncTeachersFromAttendance();
+      await closeOverdueTeacherSessions();
       saveTodaySnapshotToArchive();
       renderAll();
     }
@@ -2970,29 +2934,36 @@
 
       document.getElementById("teacherTableBody").innerHTML = rows.length
         ? rows.map((t) => {
-            const done = Boolean(t.endTime);
+            const scheduledEnd = Number(t.scheduledEndTimestamp || 0);
+            const effectiveEnd = t.endTimestamp ? Number(t.endTimestamp) : (scheduledEnd && scheduledEnd <= Date.now() ? scheduledEnd : null);
+            const done = Boolean(effectiveEnd || t.endTime);
+            const startTs = Number(t.startTimestamp || 0);
+            const elapsedMs = startTs ? Math.max(0, (effectiveEnd || Date.now()) - startTs) : 0;
+            const elapsed = startTs ? `${Math.floor(elapsedMs / 3600000)}h ${String(Math.floor((elapsedMs % 3600000) / 60000)).padStart(2, "0")}m ${String(Math.floor((elapsedMs % 60000) / 1000)).padStart(2, "0")}s` : (done ? formatDuration(t.startTime, t.endTime) : "—");
+            const endLabel = t.endTime || (effectiveEnd ? new Date(effectiveEnd).toLocaleTimeString("en-PH", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "Ongoing");
+            const statusLabel = done ? "Completed" : "In Room · Live";
             return `
               <tr>
                 <td>
                   <div class="person-cell">
                     <span class="p-avatar">${initials(t.teacherName)}</span>
                     <div>
-                      <div>${t.teacherName}</div>
-                      <div style="font-size:0.68rem;color:var(--ink-muted);font-family:var(--font-mono);">${t.teacherId}</div>
+                      <div>${t.teacherName || "—"}</div>
+                      <div style="font-size:0.68rem;color:var(--ink-muted);font-family:var(--font-mono);">${t.teacherId || ""}</div>
                     </div>
                   </div>
                 </td>
                 <td>
                   <div class="time-span">
-                    <span class="time-in">${t.startTime || "--:--"}</span>
+                    <span class="time-in">${t.startTime || (startTs ? new Date(startTs).toLocaleTimeString("en-PH", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "--:--")}</span>
                     <span class="span-line"></span>
-                    <span class="time-out">${t.endTime || "Ongoing"}</span>
+                    <span class="time-out">${endLabel}</span>
                   </div>
                 </td>
                 <td>${t.room || DEFAULT_TEACHER_ROOM}</td>
                 <td>${t.subject || "—"}</td>
-                <td style="font-family:var(--font-mono);font-size:0.76rem;">${done ? formatDuration(t.startTime, t.endTime) : "—"}</td>
-                <td><span class="badge ${done ? "b-ontime" : "b-active"}">${done ? "Completed" : "In Room"}</span></td>
+                <td style="font-family:var(--font-mono);font-size:0.76rem;">${elapsed}</td>
+                <td><span class="badge ${done ? "b-ontime" : "b-active"}">${statusLabel}</span></td>
               </tr>
             `;
           }).join("")
@@ -3276,6 +3247,12 @@
     }
 
     setInterval(loadAllData, 8000);
+    setInterval(() => {
+      if (document.getElementById("teacherTableBody")) {
+        const currentData = getRecordsForAuthorizedDate();
+        renderTeachers(currentData.teacherLogs);
+      }
+    }, 1000);
     renderFixedCalendar();
     if (sessionStorage.getItem("cs_admin_ok") === "1") {
       enterApp();
