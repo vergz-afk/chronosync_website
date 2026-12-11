@@ -1604,9 +1604,14 @@
           <div class="panel-head">
             <div>
               <div class="panel-title">Teacher Log History (Room, Subject, Start & End)</div>
-              <div class="panel-sub">Automatically recorded when a teacher scans at the scanner. Faculty Room is the default room.</div>
+              <div class="panel-sub">Today's live teacher sessions. Previous dates are kept in Archive.</div>
+            </div>
+            <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
+              <button type="button" id="teacherCurrentBtn" class="pill-filter active" onclick="setTeacherLogView('TODAY')">Current · Today</button>
+              <button type="button" id="teacherArchiveBtn" class="pill-filter" onclick="setTeacherLogView('ARCHIVE')">Archive · Previous</button>
             </div>
           </div>
+          <div id="teacherLogViewMeta" class="panel-sub" style="margin:-4px 0 12px;">Showing today's sessions.</div>
 
           <div class="table-wrap">
             <table>
@@ -1872,6 +1877,7 @@
     let todayIso = toIso(new Date());
     let selectedDate = todayIso;
     let unlockedArchiveDate = null;
+    let teacherLogViewMode = "TODAY";
 
     // Subtle Web Audio API notification chime (zero external audio files needed)
     let audioCtx = null;
@@ -2587,8 +2593,18 @@
         }
         if (tRes.status === "fulfilled" && tRes.value.ok) {
           const d = await tRes.value.json();
-          if (d?.success && Array.isArray(d.logs)) {
-            allTeacherLogs = d.logs;
+          const serverLogs = Array.isArray(d?.logs) ? d.logs : (Array.isArray(d?.teacherLogs) ? d.teacherLogs : null);
+          if (d?.success && serverLogs) {
+            const cachedLogs = (() => { try { return JSON.parse(localStorage.getItem("cs_teacher_logs") || "[]"); } catch (_) { return []; } })();
+            const merged = new Map();
+            [...serverLogs, ...(Array.isArray(cachedLogs) ? cachedLogs : [])].forEach(log => {
+              const id = String(log.id || `${log.teacherId || log.teacher_id || ""}-${log.startTimestamp || log.start_timestamp || log.timestamp || log.startTime || log.start_time || ""}`);
+              const oldLog = merged.get(id);
+              const stamp = Number(log.updatedAt || log.updated_at || log.endTimestamp || log.end_timestamp || log.startTimestamp || log.start_timestamp || 0);
+              const oldStamp = Number(oldLog?.updatedAt || oldLog?.updated_at || oldLog?.endTimestamp || oldLog?.end_timestamp || oldLog?.startTimestamp || oldLog?.start_timestamp || 0);
+              if (!oldLog || stamp >= oldStamp) merged.set(id, log);
+            });
+            allTeacherLogs = [...merged.values()];
             saveTeacherCache();
           }
         }
@@ -2639,13 +2655,39 @@
       renderAll();
     }
 
+    async function refreshTeacherLogs() {
+      try {
+        const response = await fetch("/api/teacher-logs", { cache: "no-store" });
+        if (!response.ok) return;
+        const data = await response.json();
+        const incoming = Array.isArray(data?.logs) ? data.logs : (Array.isArray(data?.teacherLogs) ? data.teacherLogs : null);
+        if (!data?.success || !incoming) return;
+        const merged = new Map();
+        [...allTeacherLogs, ...incoming].forEach(log => {
+          const id = String(log.id || `${log.teacherId || log.teacher_id || ""}-${log.startTimestamp || log.start_timestamp || log.timestamp || log.startTime || log.start_time || ""}`);
+          const previous = merged.get(id);
+          const stamp = Number(log.updatedAt || log.updated_at || log.endTimestamp || log.end_timestamp || log.startTimestamp || log.start_timestamp || 0);
+          const previousStamp = Number(previous?.updatedAt || previous?.updated_at || previous?.endTimestamp || previous?.end_timestamp || previous?.startTimestamp || previous?.start_timestamp || 0);
+          if (!previous || stamp >= previousStamp) merged.set(id, log);
+        });
+        allTeacherLogs = [...merged.values()];
+        saveTeacherCache();
+        await closeOverdueTeacherSessions();
+        renderTeachers(allTeacherLogs);
+        renderFaculty();
+        updateTeacherLogCounter();
+      } catch (error) {
+        console.warn("Teacher log refresh failed:", error);
+      }
+    }
+
     function getRecordsForAuthorizedDate() {
       const activeDate = unlockedArchiveDate || todayIso;
       const store = loadArchiveStore();
       const snap = store[activeDate];
 
       const liveAtt = allAttendance.filter((a) => toIso(a.scan_date) === activeDate);
-      const liveTea = allTeacherLogs.filter((t) => toIso(t.date) === activeDate);
+      const liveTea = allTeacherLogs.filter((t) => teacherLogDate(t) === activeDate);
 
       return {
         members: activeDate === todayIso ? masterStudents : (snap?.members || []),
@@ -2706,11 +2748,41 @@
       loadAllData();
     }
 
-    function getOpenTeacherSession(teacherId, date = selectedDate) {
+    function teacherLogDate(log) {
+      const stamp = Number(log.startTimestamp || log.timestamp || log.eventAt || 0);
+      if (stamp) return manilaDate(stamp);
+      const raw = log.date || log.scanDate || log.scan_date || log.createdAt || log.created_at;
+      if (!raw) return "";
+      return /^\\d{4}-\\d{2}-\\d{2}$/.test(String(raw)) ? String(raw).slice(0, 10) : manilaDate(raw);
+    }
+
+    function isTeacherSessionActive(log, now = Date.now()) {
+      if (log.endTimestamp || log.endTime || ["completed", "ended", "closed", "out"].includes(String(log.status || "").toLowerCase())) return false;
+      const scheduledEnd = Number(log.scheduledEndTimestamp || 0);
+      return !(scheduledEnd && scheduledEnd <= now);
+    }
+
+    function getOpenTeacherSession(teacherId, date = todayIso) {
+      const now = Date.now();
       return allTeacherLogs
-        .filter((log) => String(log.teacherId || "").toLowerCase() === String(teacherId || "").toLowerCase()
-          && toIso(log.date) === toIso(date) && !log.endTime)
-        .sort((a, b) => String(b.startTime || "").localeCompare(String(a.startTime || "")))[0] || null;
+        .filter((log) => String(log.teacherId || log.teacher_id || log.teacherID || "").trim().toLowerCase() === String(teacherId || "").trim().toLowerCase()
+          && teacherLogDate(log) === date && isTeacherSessionActive(log, now))
+        .sort((a, b) => Number(b.startTimestamp || 0) - Number(a.startTimestamp || 0))[0] || null;
+    }
+
+    function setTeacherLogView(mode) {
+      teacherLogViewMode = mode === "ARCHIVE" ? "ARCHIVE" : "TODAY";
+      document.getElementById("teacherCurrentBtn")?.classList.toggle("active", teacherLogViewMode === "TODAY");
+      document.getElementById("teacherArchiveBtn")?.classList.toggle("active", teacherLogViewMode === "ARCHIVE");
+      renderTeachers(allTeacherLogs);
+      updateTeacherLogCounter();
+    }
+
+    function updateTeacherLogCounter() {
+      const today = toIso(new Date());
+      const count = allTeacherLogs.filter(log => teacherLogDate(log) === today).length;
+      const badge = document.getElementById("navTeaCnt");
+      if (badge) badge.textContent = String(count);
     }
 
 
@@ -2735,6 +2807,10 @@
         document.getElementById("dateModeBadge").style.display = "inline-flex";
       } else {
         document.getElementById("dateModeBadge").style.display = tab === "attendance" ? "inline-flex" : "none";
+      }
+      if (tab === "teachers") {
+        renderTeachers(allTeacherLogs);
+        updateTeacherLogCounter();
       }
       if (tab === "notifications") {
         adminNotifications.forEach((n) => { n.unread = false; });
@@ -2879,7 +2955,7 @@
       const { members, attendance, teacherLogs } = dayData;
       const regCount = members.filter((m) => m.registered).length;
       const pendingCount = members.filter((m) => !m.registered && m.enrollmentNotified).length;
-      const teachersIn = teacherLogs.filter((t) => !t.endTime).length;
+      const teachersIn = teacherLogs.filter((t) => isTeacherSessionActive(t)).length;
 
       const labelText = !unlockedArchiveDate ? "Today" : unlockedArchiveDate;
       document.getElementById("attDateHeading").textContent = labelText;
@@ -2890,7 +2966,7 @@
       document.getElementById("statTeachersSub").textContent = "Faculty";
 
       document.getElementById("navAttCnt").textContent = attendance.length;
-      document.getElementById("navTeaCnt").textContent = teacherLogs.length;
+      updateTeacherLogCounter();
       document.getElementById("navEnrCnt").textContent = members.length;
 
       document.getElementById("cntTECHVOC").textContent = members.filter((m) => String(m.course || "").toUpperCase().includes("TECHVOC")).length;
@@ -2944,9 +3020,18 @@
 
     function renderTeachers(teacherLogs) {
       const q = (document.getElementById("searchBox").value || "").trim().toLowerCase();
-      const rows = teacherLogs
+      const today = toIso(new Date());
+      const datedLogs = teacherLogs.filter(t => {
+        const logDate = teacherLogDate(t);
+        return teacherLogViewMode === "TODAY" ? logDate === today : Boolean(logDate && logDate < today);
+      });
+      const meta = document.getElementById("teacherLogViewMeta");
+      if (meta) meta.textContent = teacherLogViewMode === "TODAY"
+        ? `Showing ${datedLogs.length} session(s) for today · ${today}.`
+        : `Archive · ${datedLogs.length} previous session(s). Today's sessions are excluded.`;
+      const rows = datedLogs
         .filter((t) => {
-          const hay = `${t.teacherName || ""} ${t.teacherId || ""} ${t.room || ""} ${t.subject || ""}`.toLowerCase();
+          const hay = `${t.teacherName || t.teacher_name || t.name || ""} ${t.teacherId || t.teacher_id || t.teacherID || ""} ${t.room || t.roomName || ""} ${t.subject || t.subjectName || t.subject_name || ""}`.toLowerCase();
           return !q || hay.includes(q);
         })
         .sort((a, b) => {
@@ -2961,46 +3046,53 @@
       document.getElementById("teacherTableBody").innerHTML = rows.length
         ? rows.map((t) => {
             const now = Date.now();
-            const scheduledEnd = Number(t.scheduledEndTimestamp || 0);
-            const effectiveEnd = t.endTimestamp ? Number(t.endTimestamp) : (scheduledEnd && scheduledEnd <= now ? scheduledEnd : null);
-            const done = Boolean(effectiveEnd || t.endTime);
-            const startTs = Number(t.startTimestamp || 0);
+            const scheduledEnd = Number(t.scheduledEndTimestamp || t.scheduled_end_timestamp || 0);
+            const endTs = Number(t.endTimestamp || t.end_timestamp || 0);
+            const effectiveEnd = endTs || (scheduledEnd && scheduledEnd <= now ? scheduledEnd : null);
+            const done = !isTeacherSessionActive(t, now);
+            const startTs = Number(t.startTimestamp || t.start_timestamp || t.timestamp || t.eventAt || 0);
+            const teacherName = t.teacherName || t.teacher_name || t.name || "—";
+            const teacherId = t.teacherId || t.teacher_id || t.teacherID || "";
+            const roomName = t.room || t.roomName || t.room_name || DEFAULT_TEACHER_ROOM;
+            const subjectName = t.subject || t.subjectName || t.subject_name || "—";
+            const startLabel = t.startTime || t.start_time || (startTs ? new Date(startTs).toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "--:--");
+            const storedEndLabel = t.endTime || t.end_time || "";
             const endedBySchedule = Boolean(scheduledEnd && now >= scheduledEnd && (!t.endTimestamp || Number(t.endTimestamp) === scheduledEnd));
             if (endedBySchedule) {
               const alertId = String(t.id || `${t.teacherId || t.teacherName}-${scheduledEnd}`);
               const alerted = getTeacherEndAlerts();
               if (!alerted.has(alertId)) {
                 markTeacherEndAlerted(alertId);
-                setTimeout(() => showToast("Class schedule ended", `${t.teacherName || "Teacher"} · ${t.subject || "Class"} has reached its scheduled end time.`, true), 0);
+                setTimeout(() => showToast("Class schedule ended", `${teacherName} · ${subjectName} has reached its scheduled end time.`, true), 0);
               }
             }
             const remaining = scheduledEnd ? Math.max(0, scheduledEnd - now) : null;
             const durationLabel = scheduledEnd
               ? (done ? "00:00:00" : formatRemainingTime(remaining))
               : (startTs ? `${Math.floor(Math.max(0, (effectiveEnd || now) - startTs) / 3600000)}h ${String(Math.floor((Math.max(0, (effectiveEnd || now) - startTs) % 3600000) / 60000)).padStart(2, "0")}m ${String(Math.floor((Math.max(0, (effectiveEnd || now) - startTs) % 60000) / 1000)).padStart(2, "0")}s` : (done ? formatDuration(t.startTime, t.endTime) : "—"));
-            const endLabel = t.endTime || (effectiveEnd ? new Date(effectiveEnd).toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "Ongoing");
+            const endLabel = storedEndLabel || (effectiveEnd ? new Date(effectiveEnd).toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "Ongoing");
             const statusLabel = done ? "Completed" : "In Room · Live";
             return `
               <tr>
                 <td>
                   <div class="person-cell">
-                    <span class="p-avatar">${initials(t.teacherName)}</span>
+                    <span class="p-avatar">${initials(teacherName)}</span>
                     <div>
-                      <div>${t.teacherName || "—"}</div>
-                      <div style="font-size:0.68rem;color:var(--ink-muted);font-family:var(--font-mono);">${t.teacherId || ""}</div>
+                      <div>${teacherName}</div>
+                      <div style="font-size:0.68rem;color:var(--ink-muted);font-family:var(--font-mono);">${teacherId}</div>
                     </div>
                   </div>
                 </td>
-                <td>${t.date ? formatHumanDate(toIso(t.date)) : "—"}</td>
+                <td>${teacherLogDate(t) ? formatHumanDate(teacherLogDate(t)) : "—"}</td>
                 <td>
                   <div class="time-span">
-                    <span class="time-in">${t.startTime || (startTs ? new Date(startTs).toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "--:--")}</span>
+                    <span class="time-in">${startLabel}</span>
                     <span class="span-line"></span>
                     <span class="time-out">${endLabel}</span>
                   </div>
                 </td>
-                <td>${t.room || DEFAULT_TEACHER_ROOM}</td>
-                <td>${t.subject || "—"}</td>
+                <td>${roomName}</td>
+                <td>${subjectName}</td>
                 <td style="font-family:var(--font-mono);font-size:0.76rem;">${durationLabel}</td>
                 <td><span class="badge ${done ? "b-ontime" : "b-active"}">${statusLabel}</span></td>
               </tr>
@@ -3100,7 +3192,7 @@
           <td><span class="badge b-ontime">${teacher.prog}</span></td>
           <td>${teacher.subject}</td>
           <td>${teacher.room}</td>
-          <td><span class="badge ${active ? "b-active" : "b-ontime"}">${active ? `In Room · ${active.room || DEFAULT_TEACHER_ROOM}` : "Available"}</span></td>
+          <td><span class="badge ${active ? "b-active" : "b-ontime"}">${active ? `IN CLASS · ${active.room || active.roomName || DEFAULT_TEACHER_ROOM}` : "AVAILABLE"}</span></td>
           <td style="font-size:0.74rem;color:var(--ink-muted);">${teacher.email}</td>
         </tr>`;
       }).join("") || `<tr><td colspan="6" style="text-align:center;color:var(--ink-muted);padding:18px;">No registered teachers match the search.</td></tr>`;
@@ -3279,6 +3371,7 @@
       renderHome(dayData);
       renderAttendance(dayData.attendance);
       renderTeachers(allTeacherLogs);
+      updateTeacherLogCounter();
       renderEnrolled(dayData.members);
       renderFaculty();
       renderSections(dayData.members);
@@ -3286,6 +3379,7 @@
     }
 
     setInterval(loadAllData, 8000);
+    setInterval(refreshTeacherLogs, 2500);
     setInterval(() => {
       if (document.getElementById("teacherTableBody")) {
         renderTeachers(allTeacherLogs);
