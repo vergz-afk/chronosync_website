@@ -1090,6 +1090,47 @@
             absent: []
         };
 
+        let scannedStudentHistory = new Map();
+        let lockedTeacherScanInfo = null;
+
+        function getCurrentSessionKey() {
+            const teacherPart = lockedTeacher ? lockedTeacher.id : 'NO_TEACHER';
+            const subjectPart = activeSubjectObj ? activeSubjectObj.label : 'NO_SUBJECT';
+            return `${teacherPart}::${subjectPart}`;
+        }
+
+        function findExistingStudentScan(studentId) {
+            const key = getCurrentSessionKey();
+            const mapForSession = scannedStudentHistory.get(key);
+            if (!mapForSession) return null;
+            return mapForSession.get(studentId) || null;
+        }
+
+        function recordStudentScanHistory(studentId, info) {
+            const key = getCurrentSessionKey();
+            if (!scannedStudentHistory.has(key)) {
+                scannedStudentHistory.set(key, new Map());
+            }
+            scannedStudentHistory.get(key).set(studentId, info);
+        }
+
+        function showDuplicateScanNotice(member, roleType, detailText, pillText) {
+            document.getElementById('dispAvatar').src = member.photo || DEFAULT_AVATAR;
+            document.getElementById('dispName').textContent = member.name;
+            document.getElementById('dispMeta').textContent = detailText;
+            document.getElementById('dispStatusPill').className = 'result-pill late';
+            document.getElementById('dispStatusPill').textContent = pillText;
+            triggerCardPulse();
+
+            const msg = roleType === 'teacher'
+                ? `${member.name} — Already Scanned Teacher`
+                : `${member.name} — Already Scanned`;
+
+            startLiveTransition(msg, () => {
+                resetDisplayCardForNextStudent();
+            });
+        }
+
         function triggerCardPulse() {
             const card = document.getElementById('scannedDisplayCard');
             card.classList.remove('card-pulse');
@@ -1667,14 +1708,34 @@
                 return;
             }
 
-            if (lockedTeacher && isTeacher && member.id !== lockedTeacher.id) {
-                document.getElementById('dispAvatar').src = member.photo || DEFAULT_AVATAR;
-                document.getElementById('dispName').textContent = member.name;
-                document.getElementById('dispMeta').textContent = `Active Teacher: ${lockedTeacher.name}`;
-                document.getElementById('dispStatusPill').className = 'result-pill late';
-                document.getElementById('dispStatusPill').textContent = 'SESSION LOCKED TO TEACHER';
-                triggerCardPulse();
+            if (lockedTeacher && isTeacher) {
+                const isSameTeacher = member.id === lockedTeacher.id;
+                const prevTime = lockedTeacherScanInfo && lockedTeacherScanInfo.id === member.id
+                    ? lockedTeacherScanInfo.time
+                    : null;
+                const detailMsg = isSameTeacher
+                    ? `Teacher is already scanned and active in this session${prevTime ? ` (scanned at ${prevTime})` : ''}. Duplicate teacher scan is not allowed.`
+                    : `Teacher slot is already taken by ${lockedTeacher.name} (${lockedTeacher.id}). Only one teacher scan is allowed per session.`;
+                const badgeMsg = isSameTeacher
+                    ? 'TEACHER ALREADY SCANNED'
+                    : 'ANOTHER TEACHER ALREADY SCANNED';
+
+                showDuplicateScanNotice(member, 'teacher', detailMsg, badgeMsg);
                 return;
+            }
+
+            if (!isTeacher) {
+                const existingScan = findExistingStudentScan(member.id);
+                if (existingScan) {
+                    const detailMsg = `Student is already scanned in ${existingScan.subject} (${existingScan.status} at ${existingScan.time}). Duplicate scan is rejected.`;
+                    showDuplicateScanNotice(
+                        member,
+                        'student',
+                        detailMsg,
+                        `STUDENT ALREADY SCANNED (${existingScan.status})`
+                    );
+                    return;
+                }
             }
 
             if (lockedTeacher && !isTeacher && !activeSubjectObj) {
@@ -1951,6 +2012,7 @@
 
             if (isTeacher) {
                 lockedTeacher = member;
+                lockedTeacherScanInfo = { id: member.id, name: member.name, time: timeNow };
                 document.getElementById('sideTeacherValue').textContent = `${member.name} (${member.id})`;
                 document.getElementById('sideTeacherValue').className = 'meta-value green';
 
@@ -1972,6 +2034,12 @@
 
             const graceExpired = graceStartTime && (Date.now() - graceStartTime > GRACE_PERIOD_MS);
             const autoStatus = graceExpired ? 'LATE' : 'PRESENT';
+
+            recordStudentScanHistory(member.id, {
+                status: autoStatus,
+                time: timeNow,
+                subject: activeSubjectObj ? activeSubjectObj.label : 'Current Session'
+            });
 
             logAttendanceToServer(member, autoStatus, similarity);
 
