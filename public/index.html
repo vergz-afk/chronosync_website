@@ -1044,16 +1044,6 @@
             'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/'
         ];
 
-        const DEFAULT_SUBJECTS = [
-            { subject: 'COIM', section: 'ITS', room: 'TBA' },
-            { subject: 'BOMM', section: 'ITS', room: 'TBA' },
-            { subject: 'PHP', section: 'ITS', room: 'TBA' },
-            { subject: 'SAD', section: 'ITS', room: 'TBA' },
-            { subject: 'DCL', section: 'ITS', room: 'TBA' },
-            { subject: 'PRS', section: 'ITS', room: 'TBA' },
-            { subject: 'PHIL LIT.', section: 'ITS', room: 'TBA' }
-        ];
-
         let allMembers = [];
         let modelsReady = false;
         let activeBackend = 'none';
@@ -1185,16 +1175,44 @@
         function computeEndTimestampFromTimeStr(timeStr) {
             if (!timeStr || !/^\d{2}:\d{2}$/.test(timeStr)) return null;
             const [hh, mm] = timeStr.split(':').map(Number);
-            const now = new Date();
-            const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
-            if (target.getTime() <= now.getTime()) {
-                target.setDate(target.getDate() + 1);
+            if (hh > 23 || mm > 59) return null;
+
+            // Convert a Philippine wall-clock time (UTC+8) to an absolute timestamp.
+            // This avoids schedule shifts when the scanner computer has another timezone.
+            const now = Date.now();
+            const phParts = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Asia/Manila',
+                year: 'numeric', month: '2-digit', day: '2-digit'
+            }).formatToParts(new Date(now)).reduce((acc, part) => {
+                if (part.type !== 'literal') acc[part.type] = part.value;
+                return acc;
+            }, {});
+            let target = Date.UTC(Number(phParts.year), Number(phParts.month) - 1, Number(phParts.day), hh - 8, mm, 0, 0);
+            if (target <= now) {
+                target += 24 * 60 * 60 * 1000;
             }
-            return target.getTime();
+            return target;
         }
 
         function clockLabel(timestamp) {
-            return timestamp ? new Date(timestamp).toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+            return timestamp ? new Date(timestamp).toLocaleTimeString('en-PH', {
+                timeZone: 'Asia/Manila',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hour12: true
+            }) : '';
+        }
+
+        function phDateLabel(timestamp) {
+            const parts = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Asia/Manila',
+                year: 'numeric', month: '2-digit', day: '2-digit'
+            }).formatToParts(new Date(timestamp)).reduce((acc, part) => {
+                if (part.type !== 'literal') acc[part.type] = part.value;
+                return acc;
+            }, {});
+            return `${parts.year}-${parts.month}-${parts.day}`;
         }
 
         function saveTeacherSessionCache(session) {
@@ -1240,10 +1258,6 @@
             };
 
             try { localStorage.setItem(SESSION_TIMER_KEY, JSON.stringify(payload)); } catch (_) {}
-            if (typeof fetch === 'function') {
-                fetch('/api/session-timer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).catch(() => {});
-            }
-
             if (activeTeacherSession && !activeTeacherSession.endTimestamp) {
                 activeTeacherSession.scheduledEndTimestamp = sessionEndTimestamp;
                 activeTeacherSession.scheduledEndTime = timeVal;
@@ -1295,7 +1309,7 @@
                 teacherName: lockedTeacher.name,
                 subject: activeSubjectObj.label,
                 room: activeSubjectObj.room || 'TBA',
-                date: `${new Date(now).getFullYear()}-${String(new Date(now).getMonth() + 1).padStart(2, '0')}-${String(new Date(now).getDate()).padStart(2, '0')}`,
+                date: phDateLabel(now),
                 startTimestamp: now,
                 startTime: clockLabel(now),
                 endTimestamp: null,
@@ -1522,39 +1536,38 @@
 
         function populateTeacherSubjects(teacher) {
             const select = document.getElementById('subjectSelect');
-            select.innerHTML = `<option value="">-- Choose Subject & Schedule --</option>`;
+            select.innerHTML = `<option value="">-- Choose Assigned Subject & Schedule --</option>`;
+            activeSubjectObj = null;
 
+            // Only use subjects explicitly assigned to this teacher.
+            // Never offer generic defaults when the teacher has no assignment.
+            const assignedSubjects = Array.isArray(teacher.subjects) ? teacher.subjects : [];
             const items = [];
-            if (Array.isArray(teacher.subjects) && teacher.subjects.length > 0) {
-                teacher.subjects.forEach((s, idx) => {
-                    if (typeof s === 'string') {
-                        items.push({ idx, label: s, subject: s, section: teacher.dept || '', room: 'TBA' });
-                    } else {
-                        const subj = s.subject || 'Subject';
-                        const sec = s.section || 'Class';
-                        const rm = s.room || 'TBA';
-                        items.push({
-                            idx,
-                            label: `${subj} · ${sec} (${rm})`,
-                            subject: subj,
-                            section: sec,
-                            room: rm
-                        });
-                    }
-                });
-            } else {
-                DEFAULT_SUBJECTS.forEach((s, idx) => {
+            assignedSubjects.forEach((s, idx) => {
+                if (typeof s === 'string' && s.trim()) {
                     items.push({
                         idx,
-                        label: `${s.subject} · ${s.section}`,
-                        subject: s.subject,
-                        section: s.section,
-                        room: s.room
+                        label: s.trim(),
+                        subject: s.trim(),
+                        section: teacher.dept || '',
+                        room: 'TBA'
                     });
-                });
-            }
+                } else if (s && typeof s === 'object' && String(s.subject || '').trim()) {
+                    const subj = String(s.subject).trim();
+                    const sec = String(s.section || 'Class').trim();
+                    const rm = String(s.room || 'TBA').trim();
+                    items.push({
+                        idx,
+                        label: `${subj} · ${sec} (${rm})`,
+                        subject: subj,
+                        section: sec,
+                        room: rm
+                    });
+                }
+            });
 
             select._subjectItems = items;
+            select.disabled = items.length === 0;
             items.forEach((item, idx) => {
                 const opt = document.createElement('option');
                 opt.value = String(idx);
@@ -1563,6 +1576,21 @@
             });
 
             document.getElementById('teacherSubjectPanel').classList.remove('hidden');
+
+            if (items.length === 0) {
+                const subjectValue = document.getElementById('sideSubjectValue');
+                if (subjectValue) {
+                    subjectValue.textContent = 'No assigned subjects';
+                    subjectValue.className = 'meta-value';
+                }
+                const status = document.getElementById('dispStatusPill');
+                if (status) {
+                    status.className = 'result-pill teacher';
+                    status.textContent = 'NO ASSIGNED SUBJECTS — CONTACT ADMIN';
+                }
+                coveredStudents = [];
+                return;
+            }
 
             if (items.length === 1) {
                 select.value = '0';
