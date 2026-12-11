@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const cors = require('cors');
 const os = require('os');
+const crypto = require('crypto');
 const ExcelJS = require('exceljs');
 
 const app = express();
@@ -84,7 +85,7 @@ function formatNotification(row) {
 }
 
 function makeNotificationKey() {
-    return `NTF-${Date.now()}-${require('crypto').randomBytes(4).toString('hex')}`;
+    return `NTF-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
 }
 
 async function hasColumn(connection, tableName, columnName) {
@@ -494,17 +495,33 @@ app.get('/api/attendance', (req, res) => {
     });
 });
 
+// --- Teacher History (teacher_logs) helpers & endpoints ---
+function parseOptionalTimestamp(rawValue) {
+    if (rawValue === undefined || rawValue === null || rawValue === '') return null;
+    if (typeof rawValue === 'number') {
+        return Number.isFinite(rawValue) && rawValue > 0 ? Math.trunc(rawValue) : null;
+    }
+    const str = String(rawValue).trim();
+    if (!str) return null;
+    if (/^\d+$/.test(str)) {
+        const num = Number(str);
+        return Number.isFinite(num) && num > 0 ? Math.trunc(num) : null;
+    }
+    const parsed = Date.parse(str);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.trunc(parsed) : null;
+}
+
 function teacherClockLabel(timestamp) {
-    const value = Number(timestamp);
-    if (!Number.isFinite(value) || value <= 0) return '';
+    const value = parseOptionalTimestamp(timestamp);
+    if (!value) return '';
     return new Date(value).toLocaleTimeString('en-PH', {
         timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit', second: '2-digit'
     });
 }
 
 function teacherDateLabel(timestamp) {
-    const value = Number(timestamp);
-    if (!Number.isFinite(value) || value <= 0) return getPhilippineDateTime().date;
+    const value = parseOptionalTimestamp(timestamp);
+    if (!value) return getPhilippineDateTime().date;
     const parts = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit'
     }).formatToParts(new Date(value)).reduce((acc, part) => {
@@ -512,6 +529,36 @@ function teacherDateLabel(timestamp) {
         return acc;
     }, {});
     return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function formatTeacherLogRow(r) {
+    const startTs = parseOptionalTimestamp(r.start_timestamp);
+    const endTs = parseOptionalTimestamp(r.end_timestamp);
+    const scheduledEndTs = parseOptionalTimestamp(r.scheduled_end_timestamp);
+    const updatedTs = parseOptionalTimestamp(r.updated_at_ms);
+    const computedStartTime = r.start_time || (startTs ? teacherClockLabel(startTs) : '');
+    const computedEndTime = r.end_time || (endTs ? teacherClockLabel(endTs) : '');
+    const computedScheduledEndTime = r.scheduled_end_time || (scheduledEndTs ? teacherClockLabel(scheduledEndTs) : '');
+    const computedDate = r.log_date || (startTs ? teacherDateLabel(startTs) : '');
+    const isCompleted = Boolean(endTs || (r.end_time && String(r.end_time).trim() !== ''));
+
+    return {
+        id: r.log_key || String(r.id),
+        logKey: r.log_key || String(r.id),
+        teacherId: r.teacher_id || '',
+        teacherName: r.teacher_name || '',
+        room: r.room || '',
+        subject: r.subject || '',
+        startTime: computedStartTime,
+        endTime: computedEndTime,
+        date: computedDate,
+        startTimestamp: startTs,
+        endTimestamp: endTs,
+        scheduledEndTimestamp: scheduledEndTs,
+        scheduledEndTime: computedScheduledEndTime,
+        updatedAt: updatedTs,
+        status: isCompleted ? 'Completed' : 'In Room'
+    };
 }
 
 // The server is authoritative for auto scan-out. This also closes sessions if
@@ -522,16 +569,20 @@ async function closeOverdueTeacherLogs() {
         SELECT id, scheduled_end_timestamp
         FROM teacher_logs
         WHERE (end_timestamp IS NULL OR end_timestamp = 0)
+          AND (end_time IS NULL OR end_time = '')
           AND scheduled_end_timestamp IS NOT NULL
           AND scheduled_end_timestamp > 0
           AND scheduled_end_timestamp <= ?
     `, [now]);
     for (const row of dueRows) {
-        const scheduledEnd = Number(row.scheduled_end_timestamp);
+        const scheduledEnd = parseOptionalTimestamp(row.scheduled_end_timestamp);
+        if (!scheduledEnd) continue;
         await dbPromise.query(`
             UPDATE teacher_logs
             SET end_timestamp = ?, end_time = ?, updated_at_ms = ?
-            WHERE id = ? AND (end_timestamp IS NULL OR end_timestamp = 0)
+            WHERE id = ?
+              AND (end_timestamp IS NULL OR end_timestamp = 0)
+              AND (end_time IS NULL OR end_time = '')
         `, [scheduledEnd, teacherClockLabel(scheduledEnd), now, row.id]);
     }
     return dueRows.length;
@@ -540,23 +591,33 @@ async function closeOverdueTeacherLogs() {
 app.get('/api/teacher-logs', async (req, res) => {
     try {
         await closeOverdueTeacherLogs();
-        const [rows] = await dbPromise.query('SELECT * FROM teacher_logs ORDER BY id DESC');
-        const logs = rows.map((r) => ({
-            id: r.log_key || String(r.id),
-            teacherId: r.teacher_id || '',
-            teacherName: r.teacher_name || '',
-            room: r.room || '',
-            subject: r.subject || '',
-            startTime: r.start_time || '',
-            endTime: r.end_time || '',
-            date: r.log_date || '',
-            startTimestamp: Number(r.start_timestamp || 0) || null,
-            endTimestamp: Number(r.end_timestamp || 0) || null,
-            scheduledEndTimestamp: Number(r.scheduled_end_timestamp || 0) || null,
-            scheduledEndTime: r.scheduled_end_time || '',
-            updatedAt: Number(r.updated_at_ms || 0) || null,
-            status: r.end_timestamp ? 'Completed' : 'In Room'
-        }));
+        const dateFilter = String(req.query.date || '').trim();
+        const teacherFilter = String(req.query.teacherId || req.query.teacher_id || '').trim().toUpperCase();
+        const statusFilter = String(req.query.status || '').trim().toLowerCase();
+
+        let sql = 'SELECT * FROM teacher_logs WHERE 1=1';
+        const params = [];
+
+        if (dateFilter) {
+            sql += ' AND log_date = ?';
+            params.push(dateFilter);
+        }
+        if (teacherFilter) {
+            sql += ' AND UPPER(teacher_id) = ?';
+            params.push(teacherFilter);
+        }
+
+        sql += ' ORDER BY COALESCE(start_timestamp, 0) DESC, id DESC';
+
+        const [rows] = await dbPromise.query(sql, params);
+        let logs = rows.map(formatTeacherLogRow);
+
+        if (statusFilter === 'completed') {
+            logs = logs.filter((item) => item.status === 'Completed');
+        } else if (statusFilter === 'in room' || statusFilter === 'active' || statusFilter === 'in_room') {
+            logs = logs.filter((item) => item.status === 'In Room');
+        }
+
         return res.json({ success: true, logs });
     } catch (err) {
         console.error('Error loading teacher logs:', err);
@@ -571,86 +632,146 @@ app.post('/api/teacher-logs', async (req, res) => {
     const room = String(body.room || '').trim();
     const subject = String(body.subject || '').trim();
     const rawAction = String(body.action || 'IN').trim().toLowerCase();
-    const action = ({ in: 'start', start: 'start', out: 'end', end: 'end', update: 'update' })[rawAction] || rawAction;
-    const eventAt = Number(body.eventAt || body.endTimestamp || body.startTimestamp || Date.now());
-    const validEventAt = Number.isFinite(eventAt) && eventAt > 0 ? eventAt : Date.now();
-    const logDate = String(body.date || teacherDateLabel(validEventAt)).trim();
-    const logKey = String(body.id || body.log_key || `TL-${teacherId || 'TEACHER'}-${validEventAt}`).trim();
-    const startTimestamp = Number(body.startTimestamp || validEventAt);
-    const scheduledEndTimestamp = Number(body.scheduledEndTimestamp || 0) || null;
-    const startTime = String(body.startTime || teacherClockLabel(startTimestamp)).trim();
-    const endTimestamp = Number(body.endTimestamp || validEventAt);
-    const endTime = String(body.endTime || teacherClockLabel(endTimestamp)).trim();
+    const actionMap = {
+        in: 'start',
+        start: 'start',
+        out: 'end',
+        end: 'end',
+        update: 'update'
+    };
+    const action = actionMap[rawAction] || rawAction;
 
-    if (!teacherName) {
+    const nowMs = Date.now();
+    const explicitEventAt = parseOptionalTimestamp(body.eventAt);
+    const startTimestamp = parseOptionalTimestamp(body.startTimestamp) || explicitEventAt || nowMs;
+    const logDate = String(body.date || body.logDate || body.log_date || teacherDateLabel(startTimestamp)).trim();
+    const rawKey = String(body.id || body.logKey || body.log_key || '').trim();
+    const logKey = rawKey || `TL-${teacherId || 'TEACHER'}-${startTimestamp}`;
+
+    const scheduledEndTimestamp = parseOptionalTimestamp(body.scheduledEndTimestamp ?? body.scheduled_end_timestamp);
+    const scheduledEndTime = String(
+        body.scheduledEndTime || body.scheduled_end_time || (scheduledEndTimestamp ? teacherClockLabel(scheduledEndTimestamp) : '')
+    ).trim();
+
+    const startTime = String(body.startTime || body.start_time || teacherClockLabel(startTimestamp)).trim();
+    const endTimestamp = parseOptionalTimestamp(body.endTimestamp ?? body.end_timestamp) || explicitEventAt || nowMs;
+    const endTime = String(body.endTime || body.end_time || teacherClockLabel(endTimestamp)).trim();
+
+    if (!teacherName && action !== 'end') {
         return res.status(400).json({ success: false, error: 'Teacher name is required.' });
+    }
+    if (!teacherName && !teacherId && !rawKey && action === 'end') {
+        return res.status(400).json({ success: false, error: 'Session ID, Teacher ID, or Teacher name is required to end a session.' });
     }
 
     try {
         if (action === 'start') {
+            // Starting a fresh session resets any leftover end_timestamp/end_time on that log_key.
             await dbPromise.query(`
                 INSERT INTO teacher_logs
                     (log_key, teacher_id, teacher_name, room, subject, start_time, end_time, log_date,
                      start_timestamp, end_timestamp, scheduled_end_timestamp, scheduled_end_time, updated_at_ms)
                 VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, NULL, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE
-                    teacher_id = VALUES(teacher_id), teacher_name = VALUES(teacher_name),
-                    room = VALUES(room), subject = VALUES(subject),
-                    start_time = VALUES(start_time), log_date = VALUES(log_date),
+                    teacher_id = VALUES(teacher_id),
+                    teacher_name = VALUES(teacher_name),
+                    room = VALUES(room),
+                    subject = VALUES(subject),
+                    start_time = VALUES(start_time),
+                    end_time = '',
+                    log_date = VALUES(log_date),
                     start_timestamp = VALUES(start_timestamp),
+                    end_timestamp = NULL,
                     scheduled_end_timestamp = VALUES(scheduled_end_timestamp),
-                    scheduled_end_time = VALUES(scheduled_end_time), updated_at_ms = VALUES(updated_at_ms)
+                    scheduled_end_time = VALUES(scheduled_end_time),
+                    updated_at_ms = VALUES(updated_at_ms)
             `, [logKey, teacherId, teacherName, room, subject, startTime, logDate,
-                startTimestamp, scheduledEndTimestamp, String(body.scheduledEndTime || ''), Date.now()]);
-            return res.json({ success: true, message: 'Teacher session started.', id: logKey });
+                startTimestamp, scheduledEndTimestamp, scheduledEndTime, nowMs]);
+
+            const [savedRows] = await dbPromise.query('SELECT * FROM teacher_logs WHERE log_key = ? LIMIT 1', [logKey]);
+            const log = savedRows[0] ? formatTeacherLogRow(savedRows[0]) : null;
+            return res.json({ success: true, message: 'Teacher session started.', id: logKey, log });
         }
 
         if (action === 'update') {
-            const [result] = await dbPromise.query(`
+            if (!rawKey && !teacherId && !teacherName) {
+                return res.status(400).json({ success: false, error: 'Session ID or teacher identifier is required to update.' });
+            }
+
+            let updateSql = `
                 UPDATE teacher_logs
                 SET room = ?, subject = ?, scheduled_end_timestamp = ?, scheduled_end_time = ?, updated_at_ms = ?
-                WHERE log_key = ? AND (end_timestamp IS NULL OR end_timestamp = 0)
-            `, [room, subject, scheduledEndTimestamp, String(body.scheduledEndTime || ''), Date.now(), logKey]);
+                WHERE (end_timestamp IS NULL OR end_timestamp = 0)
+                  AND (end_time IS NULL OR end_time = '')
+            `;
+            const updateParams = [room, subject, scheduledEndTimestamp, scheduledEndTime, nowMs];
+
+            if (rawKey) {
+                updateSql += ' AND log_key = ?';
+                updateParams.push(rawKey);
+            } else if (teacherId) {
+                updateSql += ' AND UPPER(teacher_id) = ? ORDER BY id DESC LIMIT 1';
+                updateParams.push(teacherId);
+            } else {
+                updateSql += ' AND LOWER(teacher_name) = LOWER(?) ORDER BY id DESC LIMIT 1';
+                updateParams.push(teacherName);
+            }
+
+            const [result] = await dbPromise.query(updateSql, updateParams);
             if (!result.affectedRows) {
                 return res.status(404).json({ success: false, error: 'Active teacher session was not found to update.' });
             }
-            return res.json({ success: true, message: 'Teacher session updated.', id: logKey });
+
+            const [updatedRows] = rawKey
+                ? await dbPromise.query('SELECT * FROM teacher_logs WHERE log_key = ? LIMIT 1', [rawKey])
+                : await dbPromise.query('SELECT * FROM teacher_logs ORDER BY updated_at_ms DESC, id DESC LIMIT 1');
+            const log = updatedRows[0] ? formatTeacherLogRow(updatedRows[0]) : null;
+            return res.json({ success: true, message: 'Teacher session updated.', id: log ? log.id : rawKey, log });
         }
 
         if (action === 'end') {
             let result;
-            if (body.id || body.log_key) {
+            let matchedKey = rawKey;
+
+            if (rawKey) {
                 [result] = await dbPromise.query(`
                     UPDATE teacher_logs
                     SET end_timestamp = ?, end_time = ?, updated_at_ms = ?
-                    WHERE log_key = ? AND (end_timestamp IS NULL OR end_timestamp = 0)
-                `, [endTimestamp, endTime, Date.now(), logKey]);
+                    WHERE log_key = ?
+                      AND (end_timestamp IS NULL OR end_timestamp = 0)
+                      AND (end_time IS NULL OR end_time = '')
+                `, [endTimestamp, endTime, nowMs, rawKey]);
+            } else if (teacherId) {
+                // Match by teacher_id first so two teachers with similar names do not collide.
+                [result] = await dbPromise.query(`
+                    UPDATE teacher_logs
+                    SET end_timestamp = ?, end_time = ?, updated_at_ms = ?
+                    WHERE UPPER(teacher_id) = ?
+                      AND (end_timestamp IS NULL OR end_timestamp = 0)
+                      AND (end_time IS NULL OR end_time = '')
+                    ORDER BY id DESC LIMIT 1
+                `, [endTimestamp, endTime, nowMs, teacherId]);
             } else {
                 [result] = await dbPromise.query(`
                     UPDATE teacher_logs
                     SET end_timestamp = ?, end_time = ?, updated_at_ms = ?
-                    WHERE (UPPER(teacher_id) = ? OR LOWER(teacher_name) = LOWER(?))
+                    WHERE LOWER(teacher_name) = LOWER(?)
                       AND (end_timestamp IS NULL OR end_timestamp = 0)
+                      AND (end_time IS NULL OR end_time = '')
                     ORDER BY id DESC LIMIT 1
-                `, [endTimestamp, endTime, Date.now(), teacherId, teacherName]);
+                `, [endTimestamp, endTime, nowMs, teacherName]);
             }
+
             if (!result.affectedRows) {
                 return res.status(404).json({ success: false, error: 'No active teacher session was found to complete.' });
             }
-            return res.json({ success: true, message: 'Teacher session completed.', id: logKey });
-        }
 
-        // Backward compatibility for older scanner builds that send IN / OUT.
-        if (rawAction === 'in') {
-            const legacyKey = logKey;
-            await dbPromise.query(`
-                INSERT INTO teacher_logs
-                    (log_key, teacher_id, teacher_name, room, subject, start_time, end_time, log_date,
-                     start_timestamp, scheduled_end_timestamp, updated_at_ms)
-                VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)
-            `, [legacyKey, teacherId, teacherName, room, subject, startTime, logDate,
-                startTimestamp, scheduledEndTimestamp, Date.now()]);
-            return res.json({ success: true, message: 'Teacher scan-in recorded.', id: legacyKey });
+            const [endedRows] = rawKey
+                ? await dbPromise.query('SELECT * FROM teacher_logs WHERE log_key = ? LIMIT 1', [rawKey])
+                : await dbPromise.query('SELECT * FROM teacher_logs ORDER BY updated_at_ms DESC, id DESC LIMIT 1');
+            const log = endedRows[0] ? formatTeacherLogRow(endedRows[0]) : null;
+            matchedKey = log ? log.id : matchedKey;
+            return res.json({ success: true, message: 'Teacher session completed.', id: matchedKey, log });
         }
 
         return res.status(400).json({ success: false, error: 'Unsupported teacher log action.' });
@@ -965,7 +1086,8 @@ app.post('/api/scan', (req, res) => {
                 name: found.full_name || studentInfo.name,
                 role: found.role || studentInfo.role,
                 grade: found.department_or_course || studentInfo.grade,
-                guardian: gContact ? `${gName}\n${gContact}` : (gName || studentInfo.guardian),
+                guardian: gContact ? `${gName}
+${gContact}` : (gName || studentInfo.guardian),
                 photo: found.photo || studentInfo.photo
             };
         }
