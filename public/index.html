@@ -1093,38 +1093,72 @@
         let scannedStudentHistory = new Map();
         let lockedTeacherScanInfo = null;
 
+        function normalizeScanId(id) {
+            return String(id || '').trim().toUpperCase();
+        }
+
         function getCurrentSessionKey() {
-            const teacherPart = lockedTeacher ? lockedTeacher.id : 'NO_TEACHER';
-            const subjectPart = activeSubjectObj ? activeSubjectObj.label : 'NO_SUBJECT';
+            const teacherPart = lockedTeacher ? normalizeScanId(lockedTeacher.id) : 'NO_TEACHER';
+            const subjectPart = activeSubjectObj ? String(activeSubjectObj.label || '').trim() : 'NO_SUBJECT';
             return `${teacherPart}::${subjectPart}`;
         }
 
         function findExistingStudentScan(studentId) {
+            const normId = normalizeScanId(studentId);
+            if (!normId) return null;
+
             const key = getCurrentSessionKey();
             const mapForSession = scannedStudentHistory.get(key);
-            if (!mapForSession) return null;
-            return mapForSession.get(studentId) || null;
+            if (mapForSession && mapForSession.has(normId)) {
+                return mapForSession.get(normId);
+            }
+
+            const inPresent = sessionRecords.present.find(x => normalizeScanId(x.id) === normId);
+            if (inPresent) {
+                return {
+                    status: 'PRESENT',
+                    time: inPresent.time || 'earlier',
+                    subject: activeSubjectObj ? activeSubjectObj.label : 'Current Session'
+                };
+            }
+
+            const inLate = sessionRecords.late.find(x => normalizeScanId(x.id) === normId);
+            if (inLate) {
+                return {
+                    status: 'LATE',
+                    time: inLate.time || 'earlier',
+                    subject: activeSubjectObj ? activeSubjectObj.label : 'Current Session'
+                };
+            }
+
+            return null;
         }
 
         function recordStudentScanHistory(studentId, info) {
+            const normId = normalizeScanId(studentId);
+            if (!normId) return;
             const key = getCurrentSessionKey();
             if (!scannedStudentHistory.has(key)) {
                 scannedStudentHistory.set(key, new Map());
             }
-            scannedStudentHistory.get(key).set(studentId, info);
+            scannedStudentHistory.get(key).set(normId, info);
         }
 
         function showDuplicateScanNotice(member, roleType, detailText, pillText) {
+            pendingCandidate = null;
+            isVerifyingFace = false;
+            closeFaceModal();
+
             document.getElementById('dispAvatar').src = member.photo || DEFAULT_AVATAR;
             document.getElementById('dispName').textContent = member.name;
             document.getElementById('dispMeta').textContent = detailText;
             document.getElementById('dispStatusPill').className = 'result-pill late';
-            document.getElementById('dispStatusPill').textContent = pillText;
+            document.getElementById('dispStatusPill').textContent = pillText || 'CANNOT SCAN — USER ALREADY SCANNED';
             triggerCardPulse();
 
             const msg = roleType === 'teacher'
-                ? `${member.name} — Already Scanned Teacher`
-                : `${member.name} — Already Scanned`;
+                ? `Cannot scan — ${member.name} (teacher) already scanned`
+                : `Cannot scan — ${member.name} already scanned`;
 
             startLiveTransition(msg, () => {
                 resetDisplayCardForNextStudent();
@@ -1545,6 +1579,8 @@
             if (Number.isNaN(idx) || !items[idx] || !lockedTeacher) return;
 
             activeSubjectObj = items[idx];
+            scannedStudentHistory.clear();
+            lockedTeacherScanInfo = null;
             graceStartTime = Date.now();
             autoAbsentApplied = false;
 
@@ -1643,11 +1679,41 @@
         async function scanById(rawId) {
             if (isHoldingNextScan || isVerifyingFace) return;
 
-            const code = String(rawId || '').trim().toUpperCase();
+            const code = normalizeScanId(rawId);
             if (!code) return;
 
+            // Immediate pre-check before lookup or face verification
+            if (lockedTeacher && normalizeScanId(lockedTeacher.id) === code) {
+                const prevTime = lockedTeacherScanInfo ? lockedTeacherScanInfo.time : 'earlier';
+                showDuplicateScanNotice(
+                    lockedTeacher,
+                    'teacher',
+                    `Cannot scan — teacher (${lockedTeacher.name}) already scanned in this session at ${prevTime}.`,
+                    'CANNOT SCAN — USER ALREADY SCANNED'
+                );
+                document.getElementById('manualIdInput').value = '';
+                return;
+            }
+
+            const preExistingStudent = findExistingStudentScan(code);
+            if (preExistingStudent) {
+                const cachedMember = allMembers.find(m => normalizeScanId(m.id) === code) || {
+                    id: code,
+                    name: preExistingStudent.name || code,
+                    photo: DEFAULT_AVATAR
+                };
+                showDuplicateScanNotice(
+                    cachedMember,
+                    'student',
+                    `Cannot scan — user already scanned in ${preExistingStudent.subject} (${preExistingStudent.status} at ${preExistingStudent.time}).`,
+                    'CANNOT SCAN — USER ALREADY SCANNED'
+                );
+                document.getElementById('manualIdInput').value = '';
+                return;
+            }
+
             const now = Date.now();
-            if (code === lastCode && now - lastCodeAt < 1200) return;
+            if (code === lastCode && now - lastCodeAt < 800) return;
             lastCode = code;
             lastCodeAt = now;
 
@@ -2032,10 +2098,23 @@
                 return;
             }
 
+            const alreadyDone = findExistingStudentScan(member.id);
+            if (alreadyDone) {
+                showDuplicateScanNotice(
+                    member,
+                    'student',
+                    `Cannot scan — user already scanned in ${alreadyDone.subject} (${alreadyDone.status} at ${alreadyDone.time}).`,
+                    'CANNOT SCAN — USER ALREADY SCANNED'
+                );
+                return;
+            }
+
             const graceExpired = graceStartTime && (Date.now() - graceStartTime > GRACE_PERIOD_MS);
             const autoStatus = graceExpired ? 'LATE' : 'PRESENT';
 
-            recordStudentScanHistory(member.id, {
+            const normMemberId = normalizeScanId(member.id);
+            recordStudentScanHistory(normMemberId, {
+                name: member.name,
                 status: autoStatus,
                 time: timeNow,
                 subject: activeSubjectObj ? activeSubjectObj.label : 'Current Session'
@@ -2044,8 +2123,10 @@
             logAttendanceToServer(member, autoStatus, similarity);
 
             const entry = {
-                id: member.id,
-                label: `${member.name} (${member.id}) — ${timeNow}`
+                id: normMemberId,
+                name: member.name,
+                time: timeNow,
+                label: `${member.name} (${normMemberId}) — ${timeNow}`
             };
 
             sessionRecords.present = sessionRecords.present.filter(x => x.id !== member.id);
