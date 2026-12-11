@@ -1613,6 +1613,7 @@
               <thead>
                 <tr>
                   <th>Teacher</th>
+                  <th>Date</th>
                   <th>Class Time · Start ─── End</th>
                   <th>Room</th>
                   <th>Subject</th>
@@ -2948,7 +2949,14 @@
           const hay = `${t.teacherName || ""} ${t.teacherId || ""} ${t.room || ""} ${t.subject || ""}`.toLowerCase();
           return !q || hay.includes(q);
         })
-        .sort((a, b) => (parseClockMinutes(b.startTime) ?? 0) - (parseClockMinutes(a.startTime) ?? 0));
+        .sort((a, b) => {
+          const aStamp = Number(a.startTimestamp || 0);
+          const bStamp = Number(b.startTimestamp || 0);
+          if (aStamp && bStamp) return bStamp - aStamp;
+          const dateCompare = String(b.date || "").localeCompare(String(a.date || ""));
+          if (dateCompare) return dateCompare;
+          return (parseClockMinutes(b.startTime) ?? 0) - (parseClockMinutes(a.startTime) ?? 0);
+        });
 
       document.getElementById("teacherTableBody").innerHTML = rows.length
         ? rows.map((t) => {
@@ -2983,9 +2991,10 @@
                     </div>
                   </div>
                 </td>
+                <td>${t.date ? formatHumanDate(toIso(t.date)) : "—"}</td>
                 <td>
                   <div class="time-span">
-                    <span class="time-in">${t.startTime || (startTs ? new Date(startTs).toLocaleTimeString("en-PH", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "--:--")}</span>
+                    <span class="time-in">${t.startTime || (startTs ? new Date(startTs).toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "--:--")}</span>
                     <span class="span-line"></span>
                     <span class="time-out">${endLabel}</span>
                   </div>
@@ -2997,7 +3006,7 @@
               </tr>
             `;
           }).join("")
-        : `<tr><td colspan="6" style="text-align:center;color:var(--ink-muted);padding:18px;">No teacher scans recorded for ${selectedDate}.</td></tr>`;
+        : `<tr><td colspan="7" style="text-align:center;color:var(--ink-muted);padding:18px;">No teacher scan history found. Try clearing the search field.</td></tr>`;
     }
 
     function renderEnrolled(members) {
@@ -3269,7 +3278,7 @@
       updateStats(dayData);
       renderHome(dayData);
       renderAttendance(dayData.attendance);
-      renderTeachers(dayData.teacherLogs);
+      renderTeachers(allTeacherLogs);
       renderEnrolled(dayData.members);
       renderFaculty();
       renderSections(dayData.members);
@@ -3279,8 +3288,7 @@
     setInterval(loadAllData, 8000);
     setInterval(() => {
       if (document.getElementById("teacherTableBody")) {
-        const currentData = getRecordsForAuthorizedDate();
-        renderTeachers(currentData.teacherLogs);
+        renderTeachers(allTeacherLogs);
       }
     }, 1000);
     renderFixedCalendar();
