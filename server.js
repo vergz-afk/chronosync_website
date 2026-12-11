@@ -182,7 +182,7 @@ async function initExtraTables() {
             UPDATE members SET approval_status = 'PENDING'
             WHERE approval_status IS NULL OR approval_status = ''
         `);
-        console.log('✅ ChronoSync database tables and approval/notification migrations are ready.');
+        console.log('âœ… ChronoSync database tables and approval/notification migrations are ready.');
     } finally {
         connection.release();
     }
@@ -536,10 +536,11 @@ function formatTeacherLogRow(r) {
     const endTs = parseOptionalTimestamp(r.end_timestamp);
     const scheduledEndTs = parseOptionalTimestamp(r.scheduled_end_timestamp);
     const updatedTs = parseOptionalTimestamp(r.updated_at_ms);
-    const computedStartTime = r.start_time || (startTs ? teacherClockLabel(startTs) : '');
-    const computedEndTime = r.end_time || (endTs ? teacherClockLabel(endTs) : '');
-    const computedScheduledEndTime = r.scheduled_end_time || (scheduledEndTs ? teacherClockLabel(scheduledEndTs) : '');
-    const computedDate = r.log_date || (startTs ? teacherDateLabel(startTs) : '');
+    // Reformat from timestamps in Asia/Manila; do not trust browser-local clock strings.
+    const computedStartTime = startTs ? teacherClockLabel(startTs) : (r.start_time || '');
+    const computedEndTime = endTs ? teacherClockLabel(endTs) : (r.end_time || '');
+    const computedScheduledEndTime = scheduledEndTs ? teacherClockLabel(scheduledEndTs) : (r.scheduled_end_time || '');
+    const computedDate = startTs ? teacherDateLabel(startTs) : (r.log_date || '');
     const isCompleted = Boolean(endTs || (r.end_time && String(r.end_time).trim() !== ''));
 
     return {
@@ -561,12 +562,35 @@ function formatTeacherLogRow(r) {
     };
 }
 
+// Stable notification keys make automatic end notifications idempotent.
+function teacherSessionNotificationKey(logKey) {
+    return `TEND-${crypto.createHash('sha256').update(String(logKey || '')).digest('hex').slice(0, 48)}`;
+}
+
+async function createTeacherSessionEndNotification(row, endedAt) {
+    const logKey = row.log_key || String(row.id || '');
+    if (!logKey) return;
+    const notificationKey = teacherSessionNotificationKey(logKey);
+    const details = [
+        row.teacher_name || row.teacher_id || 'Teacher',
+        row.subject || 'Subject not specified',
+        row.room ? `Room ${row.room}` : ''
+    ].filter(Boolean).join(' Â· ');
+    const stamp = getPhilippineDateTime().sql;
+    const endLabel = teacherClockLabel(endedAt);
+    await dbPromise.query(`
+        INSERT IGNORE INTO admin_notifications
+            (notification_key, title, message, created_at, is_trashed)
+        VALUES (?, 'Teacher Session Ended', ?, ?, 0)
+    `, [notificationKey, `${details} automatically scanned out at ${endLabel}.`, stamp]);
+}
+
 // The server is authoritative for auto scan-out. This also closes sessions if
 // the scanner browser is closed or the admin page is not currently open.
 async function closeOverdueTeacherLogs() {
     const now = Date.now();
     const [dueRows] = await dbPromise.query(`
-        SELECT id, scheduled_end_timestamp
+        SELECT id, log_key, teacher_id, teacher_name, room, subject, scheduled_end_timestamp
         FROM teacher_logs
         WHERE (end_timestamp IS NULL OR end_timestamp = 0)
           AND (end_time IS NULL OR end_time = '')
@@ -577,13 +601,16 @@ async function closeOverdueTeacherLogs() {
     for (const row of dueRows) {
         const scheduledEnd = parseOptionalTimestamp(row.scheduled_end_timestamp);
         if (!scheduledEnd) continue;
-        await dbPromise.query(`
+        const [result] = await dbPromise.query(`
             UPDATE teacher_logs
             SET end_timestamp = ?, end_time = ?, updated_at_ms = ?
             WHERE id = ?
               AND (end_timestamp IS NULL OR end_timestamp = 0)
               AND (end_time IS NULL OR end_time = '')
         `, [scheduledEnd, teacherClockLabel(scheduledEnd), now, row.id]);
+        if (result.affectedRows) {
+            await createTeacherSessionEndNotification(row, scheduledEnd);
+        }
     }
     return dueRows.length;
 }
@@ -644,7 +671,7 @@ app.post('/api/teacher-logs', async (req, res) => {
     const nowMs = Date.now();
     const explicitEventAt = parseOptionalTimestamp(body.eventAt);
     const startTimestamp = parseOptionalTimestamp(body.startTimestamp) || explicitEventAt || nowMs;
-    const logDate = String(body.date || body.logDate || body.log_date || teacherDateLabel(startTimestamp)).trim();
+    const logDate = teacherDateLabel(startTimestamp);
     const rawKey = String(body.id || body.logKey || body.log_key || '').trim();
     const logKey = rawKey || `TL-${teacherId || 'TEACHER'}-${startTimestamp}`;
 
@@ -653,9 +680,9 @@ app.post('/api/teacher-logs', async (req, res) => {
         body.scheduledEndTime || body.scheduled_end_time || (scheduledEndTimestamp ? teacherClockLabel(scheduledEndTimestamp) : '')
     ).trim();
 
-    const startTime = String(body.startTime || body.start_time || teacherClockLabel(startTimestamp)).trim();
+    const startTime = teacherClockLabel(startTimestamp);
     const endTimestamp = parseOptionalTimestamp(body.endTimestamp ?? body.end_timestamp) || explicitEventAt || nowMs;
-    const endTime = String(body.endTime || body.end_time || teacherClockLabel(endTimestamp)).trim();
+    const endTime = teacherClockLabel(endTimestamp);
 
     if (!teacherName && action !== 'end') {
         return res.status(400).json({ success: false, error: 'Teacher name is required.' });
@@ -732,6 +759,27 @@ app.post('/api/teacher-logs', async (req, res) => {
         if (action === 'end') {
             let result;
             let matchedKey = rawKey;
+            let sessionBeingEnded = null;
+
+            if (rawKey) {
+                const [candidateRows] = await dbPromise.query(
+                    'SELECT * FROM teacher_logs WHERE log_key = ? AND (end_timestamp IS NULL OR end_timestamp = 0) AND (end_time IS NULL OR end_time = \'\') LIMIT 1',
+                    [rawKey]
+                );
+                sessionBeingEnded = candidateRows[0] || null;
+            } else if (teacherId) {
+                const [candidateRows] = await dbPromise.query(
+                    'SELECT * FROM teacher_logs WHERE UPPER(teacher_id) = ? AND (end_timestamp IS NULL OR end_timestamp = 0) AND (end_time IS NULL OR end_time = \'\') ORDER BY id DESC LIMIT 1',
+                    [teacherId]
+                );
+                sessionBeingEnded = candidateRows[0] || null;
+            } else if (teacherName) {
+                const [candidateRows] = await dbPromise.query(
+                    'SELECT * FROM teacher_logs WHERE LOWER(teacher_name) = LOWER(?) AND (end_timestamp IS NULL OR end_timestamp = 0) AND (end_time IS NULL OR end_time = \'\') ORDER BY id DESC LIMIT 1',
+                    [teacherName]
+                );
+                sessionBeingEnded = candidateRows[0] || null;
+            }
 
             if (rawKey) {
                 [result] = await dbPromise.query(`
@@ -771,6 +819,16 @@ app.post('/api/teacher-logs', async (req, res) => {
                 : await dbPromise.query('SELECT * FROM teacher_logs ORDER BY updated_at_ms DESC, id DESC LIMIT 1');
             const log = endedRows[0] ? formatTeacherLogRow(endedRows[0]) : null;
             matchedKey = log ? log.id : matchedKey;
+
+            // If the scheduled end has been reached, create the same persistent
+            // notification as the server-side auto-close path.
+            const scheduledEnd = sessionBeingEnded
+                ? parseOptionalTimestamp(sessionBeingEnded.scheduled_end_timestamp)
+                : null;
+            if (sessionBeingEnded && scheduledEnd && scheduledEnd <= nowMs) {
+                await createTeacherSessionEndNotification(sessionBeingEnded, scheduledEnd);
+            }
+
             return res.json({ success: true, message: 'Teacher session completed.', id: matchedKey, log });
         }
 
@@ -833,7 +891,7 @@ app.post('/api/students-guide', (req, res) => {
         String(s.id || '').trim().toUpperCase(),
         String(s.name || '').trim(),
         String(s.prog || 'ITS').trim(),
-        String(s.course || 'Techvoc · ITS').trim(),
+        String(s.course || 'Techvoc Â· ITS').trim(),
         String(s.sec || 'ITS-2A').trim(),
         String(s.email || '').trim(),
         0,
@@ -1039,7 +1097,7 @@ app.get('/api/session-summary', (req, res) => {
         const absent = [];
 
         rows.forEach((r) => {
-            const label = `${r.name} (${r.member_id}) — ${r.scan_time || ''}`.trim();
+            const label = `${r.name} (${r.member_id}) â€” ${r.scan_time || ''}`.trim();
             const statusUpper = String(r.status || '').toUpperCase();
             if (statusUpper === 'PRESENT') {
                 present.push(label);
@@ -1318,7 +1376,7 @@ async function startServer() {
         }, 15000);
         if (typeof teacherAutoCloseInterval.unref === 'function') teacherAutoCloseInterval.unref();
     } catch (err) {
-        console.error('❌ Database initialization failed. Server was not started:', err);
+        console.error('âŒ Database initialization failed. Server was not started:', err);
         process.exit(1);
     }
 }
