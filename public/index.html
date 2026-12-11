@@ -1771,7 +1771,7 @@
                             dept: data.grade || '',
                             guardian: data.guardian || 'N/A',
                             photo: data.photo || DEFAULT_AVATAR,
-                            subjects: [],
+                            subjects: Array.isArray(data.subjects) ? data.subjects : [],
                             faceDescriptor: null,
                             _descPromise: null
                         };
