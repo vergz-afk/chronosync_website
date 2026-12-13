@@ -185,7 +185,7 @@ async function initExtraTables() {
             UPDATE members SET approval_status = 'PENDING'
             WHERE approval_status IS NULL OR approval_status = ''
         `);
-        console.log('ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ ChronoSync database tables and approval/notification migrations are ready.');
+        console.log('Ã¢Å“â€¦ ChronoSync database tables and approval/notification migrations are ready.');
     } finally {
         connection.release();
     }
@@ -409,35 +409,6 @@ app.get('/api/members', (req, res) => {
     });
 });
 
-
-app.get('/api/id-cards', requireAuth, async (req, res) => {
-    try {
-        const [rows] = await dbPromise.query(`
-            SELECT member_id, full_name, role, department_or_course, guardian_name, guardian_contact, subjects, photo, approval_status
-            FROM members
-            WHERE deleted_at IS NULL AND approval_status = 'VERIFIED'
-            ORDER BY full_name ASC
-        `);
-        return res.json({
-            success: true,
-            members: rows.map(row => ({
-                memberId: row.member_id || '',
-                fullName: row.full_name || '',
-                role: row.role || 'Student',
-                departmentOrCourse: row.department_or_course || '',
-                guardianName: row.guardian_name || '',
-                guardianContact: row.guardian_contact || '',
-                subjects: (() => { try { return Array.isArray(row.subjects) ? row.subjects : JSON.parse(row.subjects || '[]'); } catch (_) { return []; } })(),
-                photo: row.photo || DEFAULT_PHOTO,
-                approvalStatus: row.approval_status
-            }))
-        });
-    } catch (err) {
-        console.error('Error loading approved ID cards:', err);
-        return res.status(500).json({ success: false, error: 'Could not load approved ID cards.' });
-    }
-});
-
 async function setStudentApproval(studentId, newStatus) {
     const connection = await dbPromise.getConnection();
     try {
@@ -654,7 +625,7 @@ async function createTeacherSessionEndNotification(row, endedAt) {
         row.teacher_name || row.teacher_id || 'Teacher',
         row.subject || 'Subject not specified',
         row.room ? `Room ${row.room}` : ''
-    ].filter(Boolean).join(' Ãƒâ€šÃ‚Â· ');
+    ].filter(Boolean).join(' Ã‚Â· ');
     const stamp = getPhilippineDateTime().sql;
     const endLabel = teacherClockLabel(endedAt);
     await dbPromise.query(`
@@ -970,7 +941,7 @@ app.post('/api/students-guide', (req, res) => {
         String(s.id || '').trim().toUpperCase(),
         String(s.name || '').trim(),
         String(s.prog || 'ITS').trim(),
-        String(s.course || 'Techvoc Ãƒâ€šÃ‚Â· ITS').trim(),
+        String(s.course || 'Techvoc Ã‚Â· ITS').trim(),
         String(s.sec || 'ITS-2A').trim(),
         String(s.email || '').trim(),
         0,
@@ -1196,7 +1167,7 @@ app.get('/api/session-summary', (req, res) => {
         const absent = [];
 
         rows.forEach((r) => {
-            const label = `${r.name} (${r.member_id}) ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â ${r.scan_time || ''}`.trim();
+            const label = `${r.name} (${r.member_id}) Ã¢â‚¬â€ ${r.scan_time || ''}`.trim();
             const statusUpper = String(r.status || '').toUpperCase();
             if (statusUpper === 'PRESENT') {
                 present.push(label);
@@ -1218,77 +1189,102 @@ app.get('/api/session-summary', (req, res) => {
 
 app.post('/api/scan', (req, res) => {
     const id = String(req.body.id || req.body.memberId || '').trim().toUpperCase();
-    const { status, teacher, subject, category, gradeLevel, track } = req.body;
+    const { status, teacher, subject, category, gradeLevel, track, date } = req.body;
+
     if (!id) return res.status(400).json({ success: false, message: 'Invalid ID' });
 
-    // Server-side authorization: only existing, VERIFIED, non-deleted members scan.
-    db.query(
-        `SELECT * FROM members
-         WHERE UPPER(member_id) = ? AND deleted_at IS NULL
-           AND approval_status = 'VERIFIED'
-         LIMIT 1`,
-        [id],
-        (err, results) => {
-            if (err) {
-                console.error('Error validating scanned member:', err);
-                return res.status(500).json({ success: false, message: 'Unable to verify this ID. Please try again.' });
-            }
-            if (!results.length) {
-                return res.status(403).json({
-                    success: false,
-                    message: 'ID not authorized. This ID is not registered and approved by the Admin.'
-                });
-            }
+    let studentInfo = {
+        name: 'Unknown User',
+        role: id.startsWith('T-') ? 'Teacher' : 'Student',
+        grade: 'N/A',
+        guardian: 'N/A',
+        photo: DEFAULT_PHOTO,
+        subjects: []
+    };
 
+    const findQuery = 'SELECT * FROM members WHERE member_id = ?';
+    db.query(findQuery, [id], (err, results) => {
+        if (!err && results.length > 0) {
             const found = results[0];
+            if (found.deleted_at || found.approval_status === 'DELETED') {
+                return res.status(410).json({ success: false, message: 'This student has been removed from the active roster.' });
+            }
             const gName = found.guardian_name || '';
             const gContact = found.guardian_contact || '';
             const memberSubjects = parseSubjectsValue(found.subjects);
-            const studentInfo = {
-                name: found.full_name || 'Unknown User',
-                role: found.role || (id.startsWith('T-') ? 'Teacher' : 'Student'),
-                grade: found.department_or_course || 'N/A',
-                guardian: gContact ? `${gName}\\n${gContact}` : (gName || 'N/A'),
-                photo: found.photo || DEFAULT_PHOTO,
+            studentInfo = {
+                name: found.full_name || studentInfo.name,
+                role: found.role || studentInfo.role,
+                grade: found.department_or_course || studentInfo.grade,
+                guardian: gContact ? `${gName}\n${gContact}` : (gName || studentInfo.guardian),
+                photo: found.photo || studentInfo.photo,
                 subjects: memberSubjects
             };
-
-            const now = new Date();
-            const phNow = getPhilippineDateTime();
-            const scanDate = phNow.date;
-            const timeStr = now.toLocaleTimeString('en-PH', {
-                timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
-            });
-            const formattedCategory = category && gradeLevel ? `${category} (${gradeLevel})` : (category || 'N/A');
-            const subjectName = String(subject || '').trim() || memberSubjects.join(', ') || 'N/A';
-
-            const sendScanResponse = () => res.json({
-                success: true, id, name: studentInfo.name, role: studentInfo.role,
-                grade: studentInfo.grade, guardian: studentInfo.guardian, photo: studentInfo.photo,
-                subjects: studentInfo.subjects, time: timeStr, date: scanDate,
-                teacher: teacher || 'N/A', subject: subjectName, category: formattedCategory,
-                gradeLevel: gradeLevel || 'N/A', track: track || 'N/A'
-            });
-
-            if (status) {
-                const logQuery = `
-                    INSERT INTO attendance
-                    (member_id, name, role, grade_section, guardian, status, scan_date, scan_time, teacher_name, subject_name, category, track_program)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                `;
-                db.query(logQuery, [
-                    id, studentInfo.name, studentInfo.role, studentInfo.grade, studentInfo.guardian,
-                    status, scanDate, timeStr, teacher || 'N/A', subjectName, formattedCategory, track || 'N/A'
-                ], (logErr) => {
-                    if (logErr) console.error('Error saving attendance session details:', logErr);
-                    else console.log(`[ATTENDANCE] ${id} | ${studentInfo.name} | ${status}`);
-                    sendScanResponse();
-                });
-            } else {
-                sendScanResponse();
-            }
         }
-    );
+
+        // Always save attendance timestamps using Philippine local time, regardless
+        // of the hosting server's configured timezone.
+        const now = new Date();
+        const phNow = getPhilippineDateTime();
+        const scanDate = phNow.date;
+        const timeStr = now.toLocaleTimeString('en-PH', {
+            timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+        });
+        const formattedCategory = category && gradeLevel ? `${category} (${gradeLevel})` : (category || 'N/A');
+        const defaultMemberSubject = studentInfo.subjects.join(', ');
+        const subjectName = String(subject || '').trim() || defaultMemberSubject || 'N/A';
+
+        const sendScanResponse = () => {
+            res.json({
+                success: true,
+                id,
+                name: studentInfo.name,
+                role: studentInfo.role,
+                grade: studentInfo.grade,
+                guardian: studentInfo.guardian,
+                photo: studentInfo.photo,
+                subjects: studentInfo.subjects,
+                time: timeStr,
+                date: scanDate,
+                teacher: teacher || 'N/A',
+                subject: subjectName,
+                category: formattedCategory,
+                gradeLevel: gradeLevel || 'N/A',
+                track: track || 'N/A'
+            });
+        };
+
+        if (status) {
+            const logQuery = `
+                INSERT INTO attendance (member_id, name, role, grade_section, guardian, status, scan_date, scan_time, teacher_name, subject_name, category, track_program) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `;
+
+            db.query(logQuery, [
+                id,
+                studentInfo.name,
+                studentInfo.role,
+                studentInfo.grade,
+                studentInfo.guardian,
+                status,
+                scanDate,
+                timeStr,
+                teacher || 'N/A',
+                subjectName,
+                formattedCategory,
+                track || 'N/A'
+            ], (logErr) => {
+                if (logErr) {
+                    console.error('Error saving attendance session details:', logErr);
+                } else {
+                    console.log(`[ATTENDANCE] Teacher: ${teacher || 'N/A'} | Subject: ${subjectName} | Category/Level: ${formattedCategory} | Track/Program: ${track || 'N/A'} | ID: ${id} | Status: ${status}`);
+                }
+                sendScanResponse();
+            });
+        } else {
+            sendScanResponse();
+        }
+    });
 });
 
 app.get('/api/export', async (req, res) => {
@@ -1454,7 +1450,7 @@ async function startServer() {
         }, 15000);
         if (typeof teacherAutoCloseInterval.unref === 'function') teacherAutoCloseInterval.unref();
     } catch (err) {
-        console.error('ÃƒÂ¢ Ã…â€™ Database initialization failed. Server was not started:', err);
+        console.error('Ã¢ Å’ Database initialization failed. Server was not started:', err);
         process.exit(1);
     }
 }
