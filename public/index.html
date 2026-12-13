@@ -1422,25 +1422,82 @@
                 : 'EXPIRED · Auto-Late & Absent Active';
         }
 
+        function parseSubjectListField(val) {
+            if (Array.isArray(val)) return val;
+            if (typeof val === 'string') {
+                const trimmed = val.trim();
+                if (!trimmed) return [];
+                if (trimmed.startsWith('[')) {
+                    try {
+                        const parsed = JSON.parse(trimmed);
+                        if (Array.isArray(parsed)) return parsed;
+                    } catch (_) {}
+                }
+                return trimmed.split(/[,;|]+/).map(s => s.trim()).filter(Boolean);
+            }
+            return [];
+        }
+
+        function extractAssignedSubjectsFromRecord(raw) {
+            const collected = [];
+            if (!raw || typeof raw !== 'object') return collected;
+
+            const arrayKeys = [
+                'Subjects', 'subjects',
+                'TeacherSubjects', 'teacherSubjects',
+                'AssignedSubjects', 'assignedSubjects',
+                'AssignedSubject', 'assignedSubject',
+                'Schedule', 'schedule',
+                'Schedules', 'schedules',
+                'Classes', 'classes'
+            ];
+
+            for (const key of arrayKeys) {
+                if (key in raw) {
+                    collected.push(...parseSubjectListField(raw[key]));
+                }
+            }
+
+            const stringKeys = [
+                'Subject', 'subject',
+                'SubjectName', 'subjectName',
+                'SubjectCode', 'subjectCode',
+                'SubjectSummary', 'subjectSummary',
+                'CourseSubject', 'courseSubject'
+            ];
+
+            for (const key of stringKeys) {
+                if (typeof raw[key] === 'string' && raw[key].trim()) {
+                    collected.push(...parseSubjectListField(raw[key]));
+                }
+            }
+
+            return collected;
+        }
+
         async function loadMembers() {
             try {
                 const res = await fetch('/api/members');
                 const data = await res.json();
                 if (data.success && Array.isArray(data.members)) {
-                    allMembers = data.members.map(m => ({
-                        id: String(m.MemberID || m.member_id || m.id || '').trim().toUpperCase(),
-                        name: m.FullName || m.full_name || m.name || 'Unknown',
-                        role: m.Role || m.role || 'Student',
-                        dept: m.DepartmentOrCourse || m.department_or_course || m.grade || '',
-                        guardian: m.GuardianContact || m.guardian_contact || 'N/A',
-                        photo: m.Photo || m.photo || DEFAULT_AVATAR,
-                        subjects: Array.isArray(m.Subjects) ? m.Subjects : (Array.isArray(m.subjects) ? m.subjects : []),
-                        teacherSubjects: Array.isArray(m.TeacherSubjects) ? m.TeacherSubjects : (Array.isArray(m.teacherSubjects) ? m.teacherSubjects : []),
-                        faceDescriptor: Array.isArray(m.FaceDescriptor) && m.FaceDescriptor.length === 128
-                            ? new Float32Array(m.FaceDescriptor)
-                            : null,
-                        _descPromise: null
-                    }));
+                    allMembers = data.members.map(m => {
+                        const assignedSubjects = extractAssignedSubjectsFromRecord(m);
+                        return {
+                            ...m,
+                            id: String(m.MemberID || m.member_id || m.id || '').trim().toUpperCase(),
+                            name: m.FullName || m.full_name || m.name || 'Unknown',
+                            role: m.Role || m.role || 'Student',
+                            dept: m.DepartmentOrCourse || m.department_or_course || m.grade || '',
+                            guardian: m.GuardianContact || m.guardian_contact || 'N/A',
+                            photo: m.Photo || m.photo || DEFAULT_AVATAR,
+                            subjects: assignedSubjects,
+                            teacherSubjects: assignedSubjects,
+                            faceDescriptor: Array.isArray(m.FaceDescriptor) && m.FaceDescriptor.length === 128
+                                ? new Float32Array(m.FaceDescriptor)
+                                : null,
+                            _descPromise: null
+                        };
+                    });
                 }
             } catch (err) {
                 console.warn('Could not load members:', err);
@@ -1577,19 +1634,7 @@
             select.innerHTML = `<option value="">-- Choose Assigned Subject & Schedule --</option>`;
             activeSubjectObj = null;
 
-            const rawSources = [];
-            if (Array.isArray(teacher.subjects)) rawSources.push(...teacher.subjects);
-            if (Array.isArray(teacher.teacherSubjects)) rawSources.push(...teacher.teacherSubjects);
-
-            // Also parse string/CSV subject fields if present on the record
-            for (const key of ['Subject', 'subject', 'SubjectSummary', 'subjectSummary']) {
-                if (typeof teacher[key] === 'string' && teacher[key].trim()) {
-                    teacher[key].split(',').forEach(part => {
-                        const trimmed = part.trim();
-                        if (trimmed) rawSources.push(trimmed);
-                    });
-                }
-            }
+            const rawSources = extractAssignedSubjectsFromRecord(teacher);
 
             const items = [];
             const seenLabels = new Set();
@@ -1816,14 +1861,17 @@
                     });
                     const data = await res.json();
                     if (data.success && data.name && data.name !== 'Unknown User') {
+                        const apiSubjects = extractAssignedSubjectsFromRecord(data);
                         member = {
-                            id: data.id || code,
+                            ...data,
+                            id: String(data.id || code).trim().toUpperCase(),
                             name: data.name,
                             role: data.role || (code.startsWith('T-') ? 'Teacher' : 'Student'),
                             dept: data.grade || '',
                             guardian: data.guardian || 'N/A',
                             photo: data.photo || DEFAULT_AVATAR,
-                            subjects: Array.isArray(data.subjects) ? data.subjects : [],
+                            subjects: apiSubjects,
+                            teacherSubjects: apiSubjects,
                             faceDescriptor: null,
                             _descPromise: null
                         };
