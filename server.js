@@ -413,7 +413,7 @@ app.get('/api/members', (req, res) => {
 app.get('/api/id-cards', requireAuth, async (req, res) => {
     try {
         const [rows] = await dbPromise.query(`
-            SELECT member_id, full_name, role, department_or_course, photo, approval_status
+            SELECT member_id, full_name, role, department_or_course, guardian_name, guardian_contact, subjects, photo, approval_status
             FROM members
             WHERE deleted_at IS NULL AND approval_status = 'VERIFIED'
             ORDER BY full_name ASC
@@ -425,6 +425,9 @@ app.get('/api/id-cards', requireAuth, async (req, res) => {
                 fullName: row.full_name || '',
                 role: row.role || 'Student',
                 departmentOrCourse: row.department_or_course || '',
+                guardianName: row.guardian_name || '',
+                guardianContact: row.guardian_contact || '',
+                subjects: (() => { try { return Array.isArray(row.subjects) ? row.subjects : JSON.parse(row.subjects || '[]'); } catch (_) { return []; } })(),
                 photo: row.photo || DEFAULT_PHOTO,
                 approvalStatus: row.approval_status
             }))
