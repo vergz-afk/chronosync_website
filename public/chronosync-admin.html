@@ -1934,9 +1934,28 @@
     }
 
     function formatHumanDate(iso) {
-      const [y, m, day] = iso.split("-").map(Number);
-      const dt = new Date(y, m - 1, day);
-      return dt.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+      // Admin log dates are always displayed in the requested MM/DD/YYYY format.
+      const raw = String(iso || "").trim();
+      const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (match) return `${match[2]}/${match[3]}/${match[1]}`;
+      const dt = new Date(raw);
+      if (Number.isNaN(dt.getTime())) return raw || "—";
+      return new Intl.DateTimeFormat("en-US", {
+        timeZone: "Asia/Manila", month: "2-digit", day: "2-digit", year: "numeric"
+      }).format(dt);
+    }
+
+    function teacherSubjectLabel(value) {
+      if (value == null || value === "") return "—";
+      if (typeof value === "string" || typeof value === "number") return String(value);
+      if (Array.isArray(value)) return value.map(teacherSubjectLabel).filter(Boolean).join(", ") || "—";
+      if (typeof value === "object") {
+        const label = value.label || value.subject || value.subjectName || value.subject_name || value.name || value.title;
+        const section = value.section || value.sectionName || value.section_name;
+        const room = value.room || value.roomName || value.room_name;
+        return [label, section, room ? `(${room})` : ""].filter(Boolean).join(" · ") || "—";
+      }
+      return String(value);
     }
 
     function nowTime() {
@@ -3054,7 +3073,7 @@
             const teacherName = t.teacherName || t.teacher_name || t.name || "—";
             const teacherId = t.teacherId || t.teacher_id || t.teacherID || "";
             const roomName = t.room || t.roomName || t.room_name || DEFAULT_TEACHER_ROOM;
-            const subjectName = t.subject || t.subjectName || t.subject_name || "—";
+            const subjectName = teacherSubjectLabel(t.subject || t.subjectName || t.subject_name || t.teacherSubject || t.teacher_subject);
             const startLabel = t.startTime || t.start_time || (startTs ? new Date(startTs).toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "--:--");
             const storedEndLabel = t.endTime || t.end_time || "";
             const endedBySchedule = Boolean(scheduledEnd && now >= scheduledEnd && (!t.endTimestamp || Number(t.endTimestamp) === scheduledEnd));
