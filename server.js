@@ -168,6 +168,8 @@ async function initExtraTables() {
         await ensureColumn(connection, 'members', 'approval_status', "VARCHAR(20) NOT NULL DEFAULT 'PENDING'");
         await ensureColumn(connection, 'members', 'deleted_at', 'DATETIME(3) NULL');
         await ensureColumn(connection, 'members', 'subjects', 'TEXT NULL');
+        // Keep full teacher subject schedules (subject + section + room) separately.
+        await ensureColumn(connection, 'members', 'teacher_subjects', 'LONGTEXT NULL');
         await ensureColumn(connection, 'master_students', 'approval_status', "VARCHAR(20) NOT NULL DEFAULT 'NOT_REGISTERED'");
         await ensureColumn(connection, 'master_students', 'deleted_at', 'DATETIME(3) NULL');
 
@@ -183,7 +185,7 @@ async function initExtraTables() {
             UPDATE members SET approval_status = 'PENDING'
             WHERE approval_status IS NULL OR approval_status = ''
         `);
-        console.log('âœ… ChronoSync database tables and approval/notification migrations are ready.');
+        console.log('Ã¢Å“â€¦ ChronoSync database tables and approval/notification migrations are ready.');
     } finally {
         connection.release();
     }
@@ -335,6 +337,23 @@ app.get('/api/status', (req, res) => {
     });
 });
 
+function parseTeacherSubjectsValue(rawValue) {
+    if (Array.isArray(rawValue)) {
+        return rawValue.filter(item => item && typeof item === 'object').map(item => ({
+            subject: String(item.subject || item.code || item.name || item.title || '').trim(),
+            section: String(item.section || item.classSection || item.grade || '').trim(),
+            room: String(item.room || item.location || 'TBA').trim() || 'TBA'
+        })).filter(item => item.subject);
+    }
+    if (typeof rawValue !== 'string' || !rawValue.trim()) return [];
+    try {
+        const parsed = JSON.parse(rawValue);
+        return Array.isArray(parsed) ? parseTeacherSubjectsValue(parsed) : [];
+    } catch (_) {
+        return [];
+    }
+}
+
 function parseSubjectsValue(rawValue) {
     if (Array.isArray(rawValue)) {
         return rawValue.map((s) => String(s || '').trim()).filter(Boolean);
@@ -365,6 +384,7 @@ app.get('/api/members', (req, res) => {
         }
         const members = results.map(r => {
             const parsedSubjects = parseSubjectsValue(r.subjects);
+            const parsedTeacherSubjects = parseTeacherSubjectsValue(r.teacher_subjects);
             return {
                 MemberID: r.member_id || '',
                 FullName: r.full_name || '',
@@ -376,6 +396,8 @@ app.get('/api/members', (req, res) => {
                 Photo: r.photo || DEFAULT_PHOTO,
                 Subjects: parsedSubjects,
                 subjects: parsedSubjects,
+                TeacherSubjects: parsedTeacherSubjects,
+                teacherSubjects: parsedTeacherSubjects,
                 Subject: parsedSubjects.join(', '),
                 subject: parsedSubjects.join(', '),
                 CreatedAt: r.created_at || '',
@@ -603,7 +625,7 @@ async function createTeacherSessionEndNotification(row, endedAt) {
         row.teacher_name || row.teacher_id || 'Teacher',
         row.subject || 'Subject not specified',
         row.room ? `Room ${row.room}` : ''
-    ].filter(Boolean).join(' Â· ');
+    ].filter(Boolean).join(' Ã‚Â· ');
     const stamp = getPhilippineDateTime().sql;
     const endLabel = teacherClockLabel(endedAt);
     await dbPromise.query(`
@@ -919,7 +941,7 @@ app.post('/api/students-guide', (req, res) => {
         String(s.id || '').trim().toUpperCase(),
         String(s.name || '').trim(),
         String(s.prog || 'ITS').trim(),
-        String(s.course || 'Techvoc Â· ITS').trim(),
+        String(s.course || 'Techvoc Ã‚Â· ITS').trim(),
         String(s.sec || 'ITS-2A').trim(),
         String(s.email || '').trim(),
         0,
@@ -1005,6 +1027,21 @@ app.post('/api/register', async (req, res) => {
     const normalizedSubjects = parseSubjectsValue(rawSubjectsInput);
     const subjectsJson = normalizedSubjects.length ? JSON.stringify(normalizedSubjects) : null;
 
+    // Registration sends simple subject names for compatibility and structured
+    // teacherSubjects for the Scanner's subject/section/room dropdown.
+    const rawTeacherSubjects = Array.isArray(req.body.teacherSubjects) ? req.body.teacherSubjects : [];
+    const normalizedTeacherSubjects = rawTeacherSubjects
+        .filter(item => item && typeof item === 'object')
+        .map(item => ({
+            subject: String(item.subject || item.code || item.name || item.title || '').trim().toUpperCase(),
+            section: String(item.section || item.classSection || item.grade || '').trim().toUpperCase(),
+            room: String(item.room || item.location || 'TBA').trim().toUpperCase() || 'TBA'
+        }))
+        .filter(item => item.subject && item.section);
+    const teacherSubjectsJson = normalizedTeacherSubjects.length
+        ? JSON.stringify(normalizedTeacherSubjects)
+        : null;
+
     if (!memberId || !fullName || !grade) {
         return res.status(400).json({ success: false, error: 'ID Number, Full Name, and Grade/Department are required.' });
     }
@@ -1041,9 +1078,9 @@ app.post('/api/register', async (req, res) => {
         const timestamp = getPhilippineDateTime();
         await connection.query(`
             INSERT INTO members
-                (member_id, full_name, role, department_or_course, email, guardian_name, guardian_contact, photo, subjects, approval_status, deleted_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', NULL)
-        `, [memberId, fullName, role, grade, email, guardianName, guardianContact, photo, subjectsJson]);
+                (member_id, full_name, role, department_or_course, email, guardian_name, guardian_contact, photo, subjects, teacher_subjects, approval_status, deleted_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', NULL)
+        `, [memberId, fullName, role, grade, email, guardianName, guardianContact, photo, subjectsJson, teacherSubjectsJson]);
 
         // Synchronize the real registration into the admin roster when the ID
         // exists there. Do not create fake roster rows for unknown IDs.
@@ -1130,7 +1167,7 @@ app.get('/api/session-summary', (req, res) => {
         const absent = [];
 
         rows.forEach((r) => {
-            const label = `${r.name} (${r.member_id}) â€” ${r.scan_time || ''}`.trim();
+            const label = `${r.name} (${r.member_id}) Ã¢â‚¬â€ ${r.scan_time || ''}`.trim();
             const statusUpper = String(r.status || '').toUpperCase();
             if (statusUpper === 'PRESENT') {
                 present.push(label);
@@ -1413,7 +1450,7 @@ async function startServer() {
         }, 15000);
         if (typeof teacherAutoCloseInterval.unref === 'function') teacherAutoCloseInterval.unref();
     } catch (err) {
-        console.error('â Œ Database initialization failed. Server was not started:', err);
+        console.error('Ã¢ Å’ Database initialization failed. Server was not started:', err);
         process.exit(1);
     }
 }

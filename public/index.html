@@ -1439,40 +1439,38 @@
         }
 
         function extractAssignedSubjectsFromRecord(raw) {
-            const collected = [];
-            if (!raw || typeof raw !== 'object') return collected;
+            if (!raw || typeof raw !== 'object') return [];
 
-            const arrayKeys = [
-                'Subjects', 'subjects',
+            const structuredKeys = [
                 'TeacherSubjects', 'teacherSubjects',
                 'AssignedSubjects', 'assignedSubjects',
                 'AssignedSubject', 'assignedSubject',
-                'Schedule', 'schedule',
-                'Schedules', 'schedules',
+                'Schedule', 'schedule', 'Schedules', 'schedules',
                 'Classes', 'classes'
             ];
 
-            for (const key of arrayKeys) {
-                if (key in raw) {
-                    collected.push(...parseSubjectListField(raw[key]));
-                }
+            const structured = [];
+            for (const key of structuredKeys) {
+                if (key in raw) structured.push(...parseSubjectListField(raw[key]));
             }
+            if (structured.length) return structured;
 
+            // Backward compatibility for older records that only saved subject names.
+            const legacy = [];
+            for (const key of ['Subjects', 'subjects']) {
+                if (key in raw) legacy.push(...parseSubjectListField(raw[key]));
+            }
             const stringKeys = [
-                'Subject', 'subject',
-                'SubjectName', 'subjectName',
-                'SubjectCode', 'subjectCode',
-                'SubjectSummary', 'subjectSummary',
+                'Subject', 'subject', 'SubjectName', 'subjectName',
+                'SubjectCode', 'subjectCode', 'SubjectSummary', 'subjectSummary',
                 'CourseSubject', 'courseSubject'
             ];
-
             for (const key of stringKeys) {
                 if (typeof raw[key] === 'string' && raw[key].trim()) {
-                    collected.push(...parseSubjectListField(raw[key]));
+                    legacy.push(...parseSubjectListField(raw[key]));
                 }
             }
-
-            return collected;
+            return legacy;
         }
 
         async function loadMembers() {
@@ -1491,7 +1489,9 @@
                             guardian: m.GuardianContact || m.guardian_contact || 'N/A',
                             photo: m.Photo || m.photo || DEFAULT_AVATAR,
                             subjects: assignedSubjects,
-                            teacherSubjects: assignedSubjects,
+                            teacherSubjects: Array.isArray(m.TeacherSubjects || m.teacherSubjects)
+                                ? (m.TeacherSubjects || m.teacherSubjects)
+                                : assignedSubjects,
                             faceDescriptor: Array.isArray(m.FaceDescriptor) && m.FaceDescriptor.length === 128
                                 ? new Float32Array(m.FaceDescriptor)
                                 : null,
