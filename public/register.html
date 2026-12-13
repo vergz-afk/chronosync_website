@@ -1850,7 +1850,7 @@
                         grade: m.DepartmentOrCourse || m.grade || 'N/A',
                         guardianName: m.GuardianName || m.guardianName || '',
                         guardianContact: m.GuardianContact || m.guardianContact || 'N/A',
-                        subjects: m.Subjects || m.subjects || [],
+                        subjects: Array.isArray(m.Subjects) ? m.Subjects : (Array.isArray(m.subjects) ? m.subjects : (typeof (m.Subject || m.subject) === 'string' && (m.Subject || m.subject).trim() ? (m.Subject || m.subject).split(',').map(s => s.trim()).filter(Boolean) : [])),
                         photo: m.Photo || m.photo || DEFAULT_AVATAR
                     }));
                     updateSavedListUI();
@@ -1934,7 +1934,8 @@
                 departmentOrCourse: grade,
                 guardianName: currentRole === 'Student' ? guardianName : '',
                 guardianContact: currentRole === 'Student' ? guardianContact : '',
-                subjects: currentRole === 'Teacher' ? teacherSubjects : [],
+                subjects: currentRole === 'Teacher' ? teacherSubjects.map(s => s.subject) : [],
+                teacherSubjects: currentRole === 'Teacher' ? teacherSubjects : [],
                 photo: photoBase64 || DEFAULT_AVATAR,
                 faceSnapshot: capturedLiveSelfie,
                 faceDescriptor: capturedFaceDescriptor
@@ -2009,7 +2010,8 @@
 
             savedMembers.slice().reverse().forEach(m => {
                 const isSelected = selectedForPrintIds.includes(m.id);
-                const subInfo = m.role === 'Teacher' ? `${(m.subjects || []).length} Subj` : m.grade;
+                const subjNames = (m.subjects || []).map(s => typeof s === 'string' ? s : (s && s.subject ? s.subject : '')).filter(Boolean);
+                const subInfo = m.role === 'Teacher' ? (subjNames.length ? `${subjNames.length} Subj (${subjNames.join(', ')})` : '0 Subj') : m.grade;
                 const item = document.createElement('div');
                 item.className = 'saved-item';
                 item.innerHTML = `

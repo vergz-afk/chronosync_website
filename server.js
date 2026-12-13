@@ -167,6 +167,7 @@ async function initExtraTables() {
         // Existing members are treated as awaiting admin review, never auto-verified.
         await ensureColumn(connection, 'members', 'approval_status', "VARCHAR(20) NOT NULL DEFAULT 'PENDING'");
         await ensureColumn(connection, 'members', 'deleted_at', 'DATETIME(3) NULL');
+        await ensureColumn(connection, 'members', 'subjects', 'TEXT NULL');
         await ensureColumn(connection, 'master_students', 'approval_status', "VARCHAR(20) NOT NULL DEFAULT 'NOT_REGISTERED'");
         await ensureColumn(connection, 'master_students', 'deleted_at', 'DATETIME(3) NULL');
 
@@ -334,6 +335,26 @@ app.get('/api/status', (req, res) => {
     });
 });
 
+function parseSubjectsValue(rawValue) {
+    if (Array.isArray(rawValue)) {
+        return rawValue.map((s) => String(s || '').trim()).filter(Boolean);
+    }
+    if (typeof rawValue === 'string') {
+        const trimmed = rawValue.trim();
+        if (!trimmed) return [];
+        if (trimmed.startsWith('[')) {
+            try {
+                const parsed = JSON.parse(trimmed);
+                if (Array.isArray(parsed)) {
+                    return parsed.map((s) => String(s || '').trim()).filter(Boolean);
+                }
+            } catch (_) {}
+        }
+        return trimmed.split(',').map((s) => s.trim()).filter(Boolean);
+    }
+    return [];
+}
+
 app.get('/api/members', (req, res) => {
     const includeDeleted = String(req.query.includeDeleted || '').toLowerCase() === 'true';
     const query = `SELECT * FROM members ${includeDeleted ? '' : 'WHERE deleted_at IS NULL'} ORDER BY id DESC`;
@@ -342,19 +363,26 @@ app.get('/api/members', (req, res) => {
             console.error('Error fetching members:', err);
             return res.status(500).json({ success: false, error: 'Error loading members.' });
         }
-        const members = results.map(r => ({
-            MemberID: r.member_id || '',
-            FullName: r.full_name || '',
-            Role: r.role || 'Student',
-            DepartmentOrCourse: r.department_or_course || '',
-            Email: r.email || '',
-            GuardianName: r.guardian_name || '',
-            GuardianContact: r.guardian_contact || '',
-            Photo: r.photo || DEFAULT_PHOTO,
-            CreatedAt: r.created_at || '',
-            ApprovalStatus: r.approval_status || 'PENDING',
-            DeletedAt: r.deleted_at || null
-        }));
+        const members = results.map(r => {
+            const parsedSubjects = parseSubjectsValue(r.subjects);
+            return {
+                MemberID: r.member_id || '',
+                FullName: r.full_name || '',
+                Role: r.role || 'Student',
+                DepartmentOrCourse: r.department_or_course || '',
+                Email: r.email || '',
+                GuardianName: r.guardian_name || '',
+                GuardianContact: r.guardian_contact || '',
+                Photo: r.photo || DEFAULT_PHOTO,
+                Subjects: parsedSubjects,
+                subjects: parsedSubjects,
+                Subject: parsedSubjects.join(', '),
+                subject: parsedSubjects.join(', '),
+                CreatedAt: r.created_at || '',
+                ApprovalStatus: r.approval_status || 'PENDING',
+                DeletedAt: r.deleted_at || null
+            };
+        });
         res.json({ success: true, members });
     });
 });
@@ -971,6 +999,11 @@ app.post('/api/register', async (req, res) => {
     const guardianName = String(req.body.guardianName || '').trim();
     const guardianContact = String(req.body.guardianContact || '').trim();
     const photo = String(req.body.photo || DEFAULT_PHOTO);
+    const rawSubjectsInput = Array.isArray(req.body.subjects) && req.body.subjects.length
+        ? req.body.subjects
+        : (req.body.subject || req.body.subjects || '');
+    const normalizedSubjects = parseSubjectsValue(rawSubjectsInput);
+    const subjectsJson = normalizedSubjects.length ? JSON.stringify(normalizedSubjects) : null;
 
     if (!memberId || !fullName || !grade) {
         return res.status(400).json({ success: false, error: 'ID Number, Full Name, and Grade/Department are required.' });
@@ -1008,9 +1041,9 @@ app.post('/api/register', async (req, res) => {
         const timestamp = getPhilippineDateTime();
         await connection.query(`
             INSERT INTO members
-                (member_id, full_name, role, department_or_course, email, guardian_name, guardian_contact, photo, approval_status, deleted_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', NULL)
-        `, [memberId, fullName, role, grade, email, guardianName, guardianContact, photo]);
+                (member_id, full_name, role, department_or_course, email, guardian_name, guardian_contact, photo, subjects, approval_status, deleted_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', NULL)
+        `, [memberId, fullName, role, grade, email, guardianName, guardianContact, photo, subjectsJson]);
 
         // Synchronize the real registration into the admin roster when the ID
         // exists there. Do not create fake roster rows for unknown IDs.
@@ -1128,7 +1161,8 @@ app.post('/api/scan', (req, res) => {
         role: id.startsWith('T-') ? 'Teacher' : 'Student',
         grade: 'N/A',
         guardian: 'N/A',
-        photo: DEFAULT_PHOTO
+        photo: DEFAULT_PHOTO,
+        subjects: []
     };
 
     const findQuery = 'SELECT * FROM members WHERE member_id = ?';
@@ -1140,13 +1174,14 @@ app.post('/api/scan', (req, res) => {
             }
             const gName = found.guardian_name || '';
             const gContact = found.guardian_contact || '';
+            const memberSubjects = parseSubjectsValue(found.subjects);
             studentInfo = {
                 name: found.full_name || studentInfo.name,
                 role: found.role || studentInfo.role,
                 grade: found.department_or_course || studentInfo.grade,
-                guardian: gContact ? `${gName}
-${gContact}` : (gName || studentInfo.guardian),
-                photo: found.photo || studentInfo.photo
+                guardian: gContact ? `${gName}\n${gContact}` : (gName || studentInfo.guardian),
+                photo: found.photo || studentInfo.photo,
+                subjects: memberSubjects
             };
         }
 
@@ -1159,7 +1194,8 @@ ${gContact}` : (gName || studentInfo.guardian),
             timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
         });
         const formattedCategory = category && gradeLevel ? `${category} (${gradeLevel})` : (category || 'N/A');
-        const subjectName = subject || 'N/A';
+        const defaultMemberSubject = studentInfo.subjects.join(', ');
+        const subjectName = String(subject || '').trim() || defaultMemberSubject || 'N/A';
 
         const sendScanResponse = () => {
             res.json({
@@ -1170,6 +1206,7 @@ ${gContact}` : (gName || studentInfo.guardian),
                 grade: studentInfo.grade,
                 guardian: studentInfo.guardian,
                 photo: studentInfo.photo,
+                subjects: studentInfo.subjects,
                 time: timeStr,
                 date: scanDate,
                 teacher: teacher || 'N/A',
@@ -1376,7 +1413,7 @@ async function startServer() {
         }, 15000);
         if (typeof teacherAutoCloseInterval.unref === 'function') teacherAutoCloseInterval.unref();
     } catch (err) {
-        console.error('âŒ Database initialization failed. Server was not started:', err);
+        console.error('â Œ Database initialization failed. Server was not started:', err);
         process.exit(1);
     }
 }
