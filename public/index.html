@@ -1093,8 +1093,9 @@
             const sec = String(item.section || item.classSection || item.grade || '').trim();
             const room = String(item.room || item.location || '').trim();
             if (!subj && !sec && !room) return null;
-            const parts = [subj, sec];
-            if (room) parts.push(`(${room})`);
+            const parts = [subj];
+            if (sec && sec.toLowerCase() !== subj.toLowerCase()) parts.push(sec);
+            if (room && room.toUpperCase() !== 'TBA') parts.push(`(${room})`);
             const label = parts.filter(Boolean).join(' · ') || subj;
             return {
                 label,
@@ -1566,60 +1567,9 @@
             return Boolean(student.id);
         }
 
-        function buildFallbackTeacherSubjects(teacher) {
-            const out = [];
-            const deptRaw = String(teacher && teacher.dept ? teacher.dept : '').trim();
-            const deptUpper = deptRaw.toUpperCase();
-
-            // Match known GIST / IT / SHS / College department & schedule patterns so teachers with
-            // course/department tags or older records still get usable subject options instead of empty lists.
-            const rules = [
-                {
-                    test: /\b(BSIT|IT|ITS|INFO\s*TECH|INFORMATION\s*TECHNOLOGY)\b/i,
-                    entries: [
-                        { subject: 'IT 101 · Intro to Computing', section: deptRaw || 'BSIT', room: 'Lab 1' },
-                        { subject: 'IT 102 · Computer Programming', section: deptRaw || 'BSIT', room: 'Lab 2' },
-                        { subject: 'WEB 101 · Web Systems & Technologies', section: deptRaw || 'BSIT', room: 'Lab 3' }
-                    ]
-                },
-                {
-                    test: /\b(HRS|HRM|HM|HOSPITALITY)\b/i,
-                    entries: [
-                        { subject: 'HM 101 · Front Office & Housekeeping', section: deptRaw || 'HRS', room: 'HM Lab' },
-                        { subject: 'FB 101 · Food & Beverage Service', section: deptRaw || 'HRS', room: 'Kitchen Lab' }
-                    ]
-                },
-                {
-                    test: /\b(STEM|ABM|HUMSS|TVL|ICT|SHS)\b/i,
-                    entries: [
-                        { subject: 'Core Subject · General Schedule', section: deptRaw || 'SHS', room: 'Room TBA' },
-                        { subject: 'Applied / Track Subject', section: deptRaw || 'SHS', room: 'Room TBA' }
-                    ]
-                }
-            ];
-
-            for (const rule of rules) {
-                if (rule.test.test(deptUpper)) {
-                    out.push(...rule.entries);
-                }
-            }
-
-            if (out.length === 0 && deptRaw) {
-                out.push({
-                    subject: `${deptRaw} · General Class`,
-                    section: deptRaw,
-                    room: 'Room TBA'
-                });
-            }
-
-            if (out.length === 0) {
-                out.push(
-                    { subject: 'General Class Session A', section: 'Class A', room: 'Room TBA' },
-                    { subject: 'General Class Session B', section: 'Class B', room: 'Room TBA' }
-                );
-            }
-
-            return out;
+        function buildFallbackTeacherSubjects(_teacher) {
+            // Only explicitly assigned subjects from the teacher record should appear.
+            return [];
         }
 
         function populateTeacherSubjects(teacher) {
@@ -1663,8 +1613,7 @@
 
             addSourceEntries(rawSources);
 
-            // If no explicit subject entries were saved on this teacher record yet, derive
-            // schedule entries from the teacher's department/section so they aren't blocked.
+            // Keep strictly what is assigned on the teacher record; do not invent fallback subjects.
             if (items.length === 0) {
                 addSourceEntries(buildFallbackTeacherSubjects(teacher));
             }
