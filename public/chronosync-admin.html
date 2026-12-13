@@ -384,7 +384,34 @@
 
     .side-link:hover { background: var(--rail-hover); color: #fff; }
 
-    /* Main Content */
+
+
+    .id-card-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); gap:14px; }
+    .id-card {
+      position:relative; overflow:hidden; min-height:170px; padding:15px;
+      border:2px solid #d4ad35; border-radius:13px;
+      background:linear-gradient(135deg,#0c211a 0%,#155b43 68%,#eab308 160%);
+      color:#fff; box-shadow:0 5px 16px rgba(12,33,26,.14);
+      display:grid; grid-template-columns:86px 1fr; gap:12px; align-items:center;
+      break-inside:avoid;
+    }
+    .id-card-photo { width:86px;height:108px;object-fit:cover;border:2px solid #facc15;border-radius:8px;background:#fff; }
+    .id-card-school { grid-column:1/-1;font-size:.62rem;font-weight:800;letter-spacing:.07em;color:#fef08a;text-align:center;border-bottom:1px solid rgba(255,255,255,.25);padding-bottom:7px; }
+    .id-card-name {font-size:.9rem;font-weight:800;line-height:1.2;overflow-wrap:anywhere;}
+    .id-card-meta {font-size:.68rem;color:#e5f4ec;margin-top:5px;overflow-wrap:anywhere;}
+    .id-card-number {font-family:var(--font-mono);font-size:.72rem;font-weight:800;color:#fef08a;margin-top:8px;}
+    .id-card-approved {font-size:.58rem;font-weight:800;color:#14532d;background:#bbf7d0;border-radius:99px;padding:3px 7px;display:inline-block;margin-top:7px;}
+    @media print {
+      body * { visibility:hidden !important; }
+      #tab-idcards, #tab-idcards * { visibility:visible !important; }
+      #tab-idcards { display:block !important; position:absolute;left:0;top:0;width:100%;padding:0;margin:0; }
+      #tab-idcards .panel { border:0;box-shadow:none;padding:0; }
+      #tab-idcards .panel-head, #tab-idcards .filter-bar { display:none !important; }
+      .id-card-grid { display:grid;grid-template-columns:repeat(2, 1fr);gap:10mm;padding:5mm; }
+      .id-card { -webkit-print-color-adjust:exact;print-color-adjust:exact; }
+      @page { size:A4; margin:10mm; }
+    }
+\n    /* Main Content */
     .main {
       padding: 18px 24px 28px;
       max-width: 1420px;
@@ -1404,6 +1431,10 @@
           <span class="nav-left"><span>📚</span><span>Sections</span></span>
           <span class="nav-count">8</span>
         </button>
+        <button type="button" class="nav-item" data-tab="idcards" onclick="switchTab('idcards'); loadApprovedIdCards()">
+          <span class="nav-left"><span>🪪</span><span>ID Card</span></span>
+          <span class="nav-count" id="idCardCount">0</span>
+        </button>
 
         <div class="nav-group-label">Programs</div>
         <button type="button" class="nav-item" onclick="filterByProg('TECHVOC')"><span class="nav-left"><span class="dot" style="background:#10b981;"></span><span>Techvoc</span></span><span class="nav-count" id="cntTECHVOC">0</span></button>
@@ -1712,6 +1743,28 @@
           </div>
           <div id="sectionsList" class="sections-grid"></div>
         </div>
+      </div>
+
+      <div id="tab-idcards" class="tab-view">
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title">🪪 Approved ID Cards</div>
+              <div class="panel-sub">Only registrations approved by the Admin (VERIFIED) are listed here.</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-light" onclick="loadApprovedIdCards()">↻ Refresh</button>
+              <button type="button" class="btn btn-primary" onclick="printApprovedIdCards()">🖨 Print Visible Cards</button>
+            </div>
+          </div>
+          <div class="filter-bar">
+            <div class="filter-left">
+              <input id="idCardSearch" class="input" style="max-width:320px;" type="search" placeholder="Search approved name or ID..." oninput="renderIdCards()" />
+              <span class="panel-sub" id="idCardStatus">Loading approved registrations...</span>
+            </div>
+          </div>
+          <div id="idCardGrid" class="id-card-grid"></div>
+        </section>
       </div>
     </main>
   </section>
@@ -2809,6 +2862,71 @@
 
 
 
+    let approvedIdCards = [];
+
+    async function loadApprovedIdCards() {
+      const status = document.getElementById("idCardStatus");
+      if (status) status.textContent = "Loading approved registrations...";
+      try {
+        const response = await fetch("/api/id-cards", { cache: "no-store" });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) {
+          if (response.status === 401) {
+            alert("Your admin session expired. Please log in again.");
+            logout();
+            return;
+          }
+          throw new Error(data.error || "Could not load approved ID cards.");
+        }
+        approvedIdCards = Array.isArray(data.members) ? data.members : [];
+        const count = document.getElementById("idCardCount");
+        if (count) count.textContent = String(approvedIdCards.length);
+        renderIdCards();
+      } catch (error) {
+        if (status) status.textContent = error.message || "Unable to load ID cards.";
+        document.getElementById("idCardGrid").innerHTML = "";
+      }
+    }
+
+    function renderIdCards() {
+      const host = document.getElementById("idCardGrid");
+      if (!host) return;
+      const query = (document.getElementById("idCardSearch")?.value || "").trim().toLowerCase();
+      const rows = approvedIdCards.filter(member =>
+        `${member.memberId} ${member.fullName} ${member.role} ${member.departmentOrCourse}`.toLowerCase().includes(query)
+      );
+      const status = document.getElementById("idCardStatus");
+      if (status) status.textContent = `${rows.length} approved ID card${rows.length === 1 ? "" : "s"} shown`;
+      host.innerHTML = rows.map(member => `
+        <article class="id-card">
+          <div class="id-card-school">GATEWAYS INSTITUTE OF SCIENCE AND TECHNOLOGY</div>
+          <img class="id-card-photo" src="${escapeHtml(member.photo || '')}" alt="Profile photo"
+               onerror="this.src='https://via.placeholder.com/150?text=Photo'">
+          <div>
+            <div class="id-card-name">${escapeHtml(member.fullName || "—")}</div>
+            <div class="id-card-meta">${escapeHtml(member.role || "Student")}</div>
+            <div class="id-card-meta">${escapeHtml(member.departmentOrCourse || "—")}</div>
+            <div class="id-card-number">${escapeHtml(member.memberId || "—")}</div>
+            <span class="id-card-approved">APPROVED · VERIFIED</span>
+          </div>
+        </article>`).join("") ||
+        `<div class="panel-sub" style="grid-column:1/-1;padding:18px;text-align:center;">No approved registrations match your search.</div>`;
+    }
+
+    function printApprovedIdCards() {
+      if (!approvedIdCards.length) {
+        alert("There are no approved ID cards to print.");
+        return;
+      }
+      window.print();
+    }
+
+    function escapeHtml(value) {
+      return String(value == null ? "" : value).replace(/[&<>"']/g, ch => ({
+        "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+      }[ch]));
+    }
+
     function switchTab(tab) {
       document.querySelectorAll(".nav-item[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
       document.querySelectorAll(".tab-view").forEach((v) => v.classList.toggle("active", v.id === `tab-${tab}`));
@@ -2819,7 +2937,8 @@
         teachers: "Teacher Log History",
         enrolled: "Master Enrolled Roster",
         faculty: "Teachers Directory",
-        sections: "Sections"
+        sections: "Sections",
+        idcards: "ID Card"
       };
       document.getElementById("topbarTitle").textContent = titles[tab] || "Home Dashboard";
       if (tab === "home") {
@@ -3395,6 +3514,7 @@
       renderFaculty();
       renderSections(dayData.members);
       renderNotifications();
+      if (document.getElementById("tab-idcards")?.classList.contains("active")) loadApprovedIdCards();
     }
 
     setInterval(loadAllData, 8000);
