@@ -1083,6 +1083,37 @@
         let scannedStudentHistory = new Map();
         let lockedTeacherScanInfo = null;
 
+        function formatSubjectEntry(item) {
+            if (typeof item === 'string') {
+                const text = item.trim();
+                return text ? { label: text, subject: text, section: '', room: '' } : null;
+            }
+            if (!item || typeof item !== 'object') return null;
+            const subj = String(item.subject || item.code || item.name || item.title || '').trim();
+            const sec = String(item.section || item.classSection || item.grade || '').trim();
+            const room = String(item.room || item.location || '').trim();
+            if (!subj && !sec && !room) return null;
+            const parts = [subj, sec];
+            if (room) parts.push(`(${room})`);
+            const label = parts.filter(Boolean).join(' · ') || subj;
+            return {
+                label,
+                subject: subj || sec,
+                section: sec,
+                room: room || 'TBA'
+            };
+        }
+
+        function sanitizeDisplayText(val, fallback = '') {
+            if (val === null || val === undefined) return fallback;
+            if (typeof val === 'object') {
+                const parsed = formatSubjectEntry(val);
+                return parsed ? parsed.label : fallback;
+            }
+            const str = String(val).trim();
+            return (!str || str === '[object Object]') ? fallback : str;
+        }
+
         function normalizeScanId(id) {
             return String(id || '').trim().toUpperCase();
         }
@@ -1403,6 +1434,7 @@
                         guardian: m.GuardianContact || m.guardian_contact || 'N/A',
                         photo: m.Photo || m.photo || DEFAULT_AVATAR,
                         subjects: Array.isArray(m.Subjects) ? m.Subjects : (Array.isArray(m.subjects) ? m.subjects : []),
+                        teacherSubjects: Array.isArray(m.TeacherSubjects) ? m.TeacherSubjects : (Array.isArray(m.teacherSubjects) ? m.teacherSubjects : []),
                         faceDescriptor: Array.isArray(m.FaceDescriptor) && m.FaceDescriptor.length === 128
                             ? new Float32Array(m.FaceDescriptor)
                             : null,
@@ -1539,31 +1571,25 @@
             select.innerHTML = `<option value="">-- Choose Assigned Subject & Schedule --</option>`;
             activeSubjectObj = null;
 
-            // Only use subjects explicitly assigned to this teacher.
-            // Never offer generic defaults when the teacher has no assignment.
-            const assignedSubjects = Array.isArray(teacher.subjects) ? teacher.subjects : [];
+            const rawSources = [];
+            if (Array.isArray(teacher.subjects)) rawSources.push(...teacher.subjects);
+            if (Array.isArray(teacher.teacherSubjects)) rawSources.push(...teacher.teacherSubjects);
+
             const items = [];
-            assignedSubjects.forEach((s, idx) => {
-                if (typeof s === 'string' && s.trim()) {
-                    items.push({
-                        idx,
-                        label: s.trim(),
-                        subject: s.trim(),
-                        section: teacher.dept || '',
-                        room: 'TBA'
-                    });
-                } else if (s && typeof s === 'object' && String(s.subject || '').trim()) {
-                    const subj = String(s.subject).trim();
-                    const sec = String(s.section || 'Class').trim();
-                    const rm = String(s.room || 'TBA').trim();
-                    items.push({
-                        idx,
-                        label: `${subj} · ${sec} (${rm})`,
-                        subject: subj,
-                        section: sec,
-                        room: rm
-                    });
-                }
+            const seenLabels = new Set();
+            rawSources.forEach((s, idx) => {
+                const parsed = formatSubjectEntry(s);
+                if (!parsed) return;
+                const cleanLabel = sanitizeDisplayText(parsed.label, '');
+                if (!cleanLabel || seenLabels.has(cleanLabel.toLowerCase())) return;
+                seenLabels.add(cleanLabel.toLowerCase());
+                items.push({
+                    idx,
+                    label: cleanLabel,
+                    subject: sanitizeDisplayText(parsed.subject, cleanLabel),
+                    section: sanitizeDisplayText(parsed.section, sanitizeDisplayText(teacher.dept, 'Class')),
+                    room: sanitizeDisplayText(parsed.room, 'TBA')
+                });
             });
 
             select._subjectItems = items;
@@ -1612,10 +1638,10 @@
             graceStartTime = Date.now();
             autoAbsentApplied = false;
 
-            document.getElementById('sideSubjectValue').textContent = activeSubjectObj.label;
+            document.getElementById('sideSubjectValue').textContent = sanitizeDisplayText(activeSubjectObj.label, activeSubjectObj.subject || 'Assigned Subject');
             document.getElementById('sideSubjectValue').className = 'meta-value green';
             document.getElementById('summaryMeta').textContent =
-                `Teacher: ${lockedTeacher.name} | Schedule: ${activeSubjectObj.label}`;
+                `Teacher: ${sanitizeDisplayText(lockedTeacher.name, 'Teacher')} | Schedule: ${sanitizeDisplayText(activeSubjectObj.label, 'Assigned Subject')}`;
 
             coveredStudents = allMembers.filter(m => isStudentMatchingSchedule(m, lockedTeacher, activeSubjectObj));
             precomputeDescriptorsInBackground(coveredStudents);
