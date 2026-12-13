@@ -533,6 +533,48 @@
             outline: none;
         }
 
+        .subject-picker-box select:disabled,
+        .subject-picker-box input[type="time"]:disabled {
+            opacity: 0.72;
+            cursor: not-allowed;
+            border-color: rgba(16, 185, 129, 0.55);
+            background: #102f24;
+        }
+
+        .btn-reset-selection {
+            width: 100%;
+            margin-top: 12px;
+            padding: 10px 12px;
+            border: 1px solid rgba(245, 158, 11, 0.55);
+            border-radius: 9px;
+            background: rgba(245, 158, 11, 0.12);
+            color: var(--gold-soft);
+            font-size: 0.78rem;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            cursor: pointer;
+            transition: 0.18s ease;
+        }
+
+        .btn-reset-selection:hover:not(:disabled) {
+            background: rgba(245, 158, 11, 0.22);
+            border-color: var(--gold);
+        }
+
+        .btn-reset-selection:disabled {
+            opacity: 0.42;
+            cursor: not-allowed;
+            filter: grayscale(0.5);
+        }
+
+        .selection-lock-note {
+            margin-top: 7px;
+            color: var(--text-muted);
+            font-size: 0.68rem;
+            line-height: 1.4;
+            text-align: center;
+        }
+
         /* WHITE SCANNED MEMBER INFO CARD */
         .white-member-card {
             flex: 1;
@@ -945,6 +987,10 @@
                             onchange="onSessionEndTimeChanged(this.value)"
                         >
                     </div>
+                    <button type="button" class="btn-reset-selection" id="resetTeacherSelectionBtn" onclick="resetTeacherSelections()">
+                        ↺ RESET SELECTION
+                    </button>
+                    <div class="selection-lock-note" id="selectionLockNote">Selections lock once chosen. Reset is available only before the class session starts.</div>
                 </div>
 
                 <div class="white-member-card" id="scannedDisplayCard">
@@ -1049,6 +1095,7 @@
         let activeBackend = 'none';
         let lockedTeacher = null;
         let activeSubjectObj = null;
+        let teacherClassStarted = false;
         let sessionEndTimestamp = null;
         let graceStartTime = null;
         let autoAbsentApplied = false;
@@ -1323,6 +1370,8 @@
                     activeTeacherSession.scheduledEndTime = endTimeStr;
                     saveTeacherSessionCache(activeTeacherSession);
                     postTeacherSessionEvent('update', activeTeacherSession);
+                    teacherClassStarted = true;
+                    updateTeacherSelectionControls();
                     if (sessionEndTimestamp) scheduleTeacherAutoEnd();
                     return;
                 }
@@ -1353,6 +1402,8 @@
             };
             saveTeacherSessionCache(activeTeacherSession);
             postTeacherSessionEvent('start', activeTeacherSession);
+            teacherClassStarted = true;
+            updateTeacherSelectionControls();
             if (sessionEndTimestamp) scheduleTeacherAutoEnd();
         }
 
@@ -1383,9 +1434,70 @@
             if (meta && lockedTeacher) meta.textContent = `${lockedTeacher.id} · ${lockedTeacher.dept || 'Faculty'} · Auto scan-out at ${activeTeacherSession.endTime}`;
         }
 
-        function onSessionEndTimeChanged() {
+        function onSessionEndTimeChanged(value) {
+            const input = document.getElementById('sessionEndTimeInput');
+            if (!input || teacherClassStarted) return;
+
+            // A valid time is a one-time choice until Reset Selection is used.
+            if (value && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)) {
+                input.disabled = true;
+            }
+
             syncSessionEndTimeToStorage();
-            if (lockedTeacher && activeSubjectObj && !activeTeacherSession) startTeacherSession();
+            if (lockedTeacher && activeSubjectObj && value) startTeacherSession();
+            updateTeacherSelectionControls();
+        }
+
+        function updateTeacherSelectionControls() {
+            const subject = document.getElementById('subjectSelect');
+            const time = document.getElementById('sessionEndTimeInput');
+            const reset = document.getElementById('resetTeacherSelectionBtn');
+            const note = document.getElementById('selectionLockNote');
+            if (teacherClassStarted) {
+                if (subject) subject.disabled = true;
+                if (time) time.disabled = true;
+                if (reset) reset.disabled = true;
+                if (note) note.textContent = 'Class session has started. Subject and time selections are permanently locked for this session.';
+                return;
+            }
+            if (reset) reset.disabled = !lockedTeacher;
+            if (note) note.textContent = 'Selections lock once chosen. Reset is available only before the class session starts.';
+        }
+
+        function resetTeacherSelections() {
+            if (!lockedTeacher || teacherClassStarted) return;
+            // Never touch scan history, attendance records, or teacher scan status here.
+            const subject = document.getElementById('subjectSelect');
+            const time = document.getElementById('sessionEndTimeInput');
+            if (subject) {
+                subject.disabled = false;
+                subject.value = '';
+            }
+            if (time) {
+                time.disabled = false;
+                time.value = '';
+            }
+
+            activeSubjectObj = null;
+            sessionEndTimestamp = null;
+            graceStartTime = null;
+            autoAbsentApplied = false;
+            coveredStudents = [];
+
+            const sideSubject = document.getElementById('sideSubjectValue');
+            if (sideSubject) {
+                sideSubject.textContent = 'Locked until Subject Selection';
+                sideSubject.className = 'meta-value';
+            }
+            const grace = document.getElementById('sideGraceValue');
+            if (grace) grace.textContent = '15:00 (Starts on Subject)';
+            const summary = document.getElementById('summaryMeta');
+            if (summary) summary.textContent = `Teacher: ${sanitizeDisplayText(lockedTeacher.name, 'Teacher')} | Select a subject and class end time`;
+
+            try {
+                localStorage.removeItem(SESSION_TIMER_KEY);
+            } catch (_) {}
+            updateTeacherSelectionControls();
         }
 
         function updateClockAndGrace() {
@@ -1631,7 +1743,13 @@
 
         function populateTeacherSubjects(teacher) {
             const select = document.getElementById('subjectSelect');
+            const timeInput = document.getElementById('sessionEndTimeInput');
             select.innerHTML = `<option value="">-- Choose Assigned Subject & Schedule --</option>`;
+            select.disabled = false;
+            if (timeInput && !teacherClassStarted) {
+                timeInput.disabled = false;
+                timeInput.value = '';
+            }
             activeSubjectObj = null;
 
             const rawSources = extractAssignedSubjectsFromRecord(teacher);
@@ -1701,9 +1819,11 @@
             const select = document.getElementById('subjectSelect');
             const idx = Number(select.value);
             const items = select._subjectItems || [];
-            if (Number.isNaN(idx) || !items[idx] || !lockedTeacher) return;
+            if (Number.isNaN(idx) || !items[idx] || !lockedTeacher || teacherClassStarted || activeSubjectObj) return;
 
             activeSubjectObj = items[idx];
+            select.disabled = true;
+            updateTeacherSelectionControls();
             scannedStudentHistory.clear();
             lockedTeacherScanInfo = null;
             graceStartTime = Date.now();
@@ -2205,7 +2325,9 @@
             const timeNow = new Date().toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
             if (isTeacher) {
+                const sameOngoingTeacherSession = activeTeacherSession && !activeTeacherSession.endTimestamp && String(activeTeacherSession.teacherId) === String(member.id);
                 lockedTeacher = member;
+                teacherClassStarted = Boolean(sameOngoingTeacherSession);
                 lockedTeacherScanInfo = { id: member.id, name: member.name, time: timeNow };
                 document.getElementById('sideTeacherValue').textContent = `${member.name} (${member.id})`;
                 document.getElementById('sideTeacherValue').className = 'meta-value green';
@@ -2219,6 +2341,7 @@
 
                 populateTeacherSubjects(member);
                 syncSessionEndTimeToStorage();
+                updateTeacherSelectionControls();
 
                 startLiveTransition(`${member.name} — SESSION STARTED`, () => {
                     if (activeSubjectObj) resetDisplayCardForNextStudent();
