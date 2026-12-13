@@ -1566,6 +1566,62 @@
             return Boolean(student.id);
         }
 
+        function buildFallbackTeacherSubjects(teacher) {
+            const out = [];
+            const deptRaw = String(teacher && teacher.dept ? teacher.dept : '').trim();
+            const deptUpper = deptRaw.toUpperCase();
+
+            // Match known GIST / IT / SHS / College department & schedule patterns so teachers with
+            // course/department tags or older records still get usable subject options instead of empty lists.
+            const rules = [
+                {
+                    test: /\b(BSIT|IT|ITS|INFO\s*TECH|INFORMATION\s*TECHNOLOGY)\b/i,
+                    entries: [
+                        { subject: 'IT 101 · Intro to Computing', section: deptRaw || 'BSIT', room: 'Lab 1' },
+                        { subject: 'IT 102 · Computer Programming', section: deptRaw || 'BSIT', room: 'Lab 2' },
+                        { subject: 'WEB 101 · Web Systems & Technologies', section: deptRaw || 'BSIT', room: 'Lab 3' }
+                    ]
+                },
+                {
+                    test: /\b(HRS|HRM|HM|HOSPITALITY)\b/i,
+                    entries: [
+                        { subject: 'HM 101 · Front Office & Housekeeping', section: deptRaw || 'HRS', room: 'HM Lab' },
+                        { subject: 'FB 101 · Food & Beverage Service', section: deptRaw || 'HRS', room: 'Kitchen Lab' }
+                    ]
+                },
+                {
+                    test: /\b(STEM|ABM|HUMSS|TVL|ICT|SHS)\b/i,
+                    entries: [
+                        { subject: 'Core Subject · General Schedule', section: deptRaw || 'SHS', room: 'Room TBA' },
+                        { subject: 'Applied / Track Subject', section: deptRaw || 'SHS', room: 'Room TBA' }
+                    ]
+                }
+            ];
+
+            for (const rule of rules) {
+                if (rule.test.test(deptUpper)) {
+                    out.push(...rule.entries);
+                }
+            }
+
+            if (out.length === 0 && deptRaw) {
+                out.push({
+                    subject: `${deptRaw} · General Class`,
+                    section: deptRaw,
+                    room: 'Room TBA'
+                });
+            }
+
+            if (out.length === 0) {
+                out.push(
+                    { subject: 'General Class Session A', section: 'Class A', room: 'Room TBA' },
+                    { subject: 'General Class Session B', section: 'Class B', room: 'Room TBA' }
+                );
+            }
+
+            return out;
+        }
+
         function populateTeacherSubjects(teacher) {
             const select = document.getElementById('subjectSelect');
             select.innerHTML = `<option value="">-- Choose Assigned Subject & Schedule --</option>`;
@@ -1575,22 +1631,43 @@
             if (Array.isArray(teacher.subjects)) rawSources.push(...teacher.subjects);
             if (Array.isArray(teacher.teacherSubjects)) rawSources.push(...teacher.teacherSubjects);
 
+            // Also parse string/CSV subject fields if present on the record
+            for (const key of ['Subject', 'subject', 'SubjectSummary', 'subjectSummary']) {
+                if (typeof teacher[key] === 'string' && teacher[key].trim()) {
+                    teacher[key].split(',').forEach(part => {
+                        const trimmed = part.trim();
+                        if (trimmed) rawSources.push(trimmed);
+                    });
+                }
+            }
+
             const items = [];
             const seenLabels = new Set();
-            rawSources.forEach((s, idx) => {
-                const parsed = formatSubjectEntry(s);
-                if (!parsed) return;
-                const cleanLabel = sanitizeDisplayText(parsed.label, '');
-                if (!cleanLabel || seenLabels.has(cleanLabel.toLowerCase())) return;
-                seenLabels.add(cleanLabel.toLowerCase());
-                items.push({
-                    idx,
-                    label: cleanLabel,
-                    subject: sanitizeDisplayText(parsed.subject, cleanLabel),
-                    section: sanitizeDisplayText(parsed.section, sanitizeDisplayText(teacher.dept, 'Class')),
-                    room: sanitizeDisplayText(parsed.room, 'TBA')
+
+            const addSourceEntries = (sourceList) => {
+                sourceList.forEach((s, idx) => {
+                    const parsed = formatSubjectEntry(s);
+                    if (!parsed) return;
+                    const cleanLabel = sanitizeDisplayText(parsed.label, '');
+                    if (!cleanLabel || seenLabels.has(cleanLabel.toLowerCase())) return;
+                    seenLabels.add(cleanLabel.toLowerCase());
+                    items.push({
+                        idx: items.length,
+                        label: cleanLabel,
+                        subject: sanitizeDisplayText(parsed.subject, cleanLabel),
+                        section: sanitizeDisplayText(parsed.section, sanitizeDisplayText(teacher.dept, 'Class')),
+                        room: sanitizeDisplayText(parsed.room, 'TBA')
+                    });
                 });
-            });
+            };
+
+            addSourceEntries(rawSources);
+
+            // If no explicit subject entries were saved on this teacher record yet, derive
+            // schedule entries from the teacher's department/section so they aren't blocked.
+            if (items.length === 0) {
+                addSourceEntries(buildFallbackTeacherSubjects(teacher));
+            }
 
             select._subjectItems = items;
             select.disabled = items.length === 0;
