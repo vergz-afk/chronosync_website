@@ -384,49 +384,6 @@
 
     .side-link:hover { background: var(--rail-hover); color: #fff; }
 
-
-
-    .id-card-grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px; }
-    .id-card-person { position:relative;overflow:hidden;min-height:170px;padding:15px;border:2px solid #d4ad35;border-radius:13px;background:linear-gradient(135deg,#0c211a 0%,#155b43 68%,#eab308 160%);color:#fff;box-shadow:0 5px 16px rgba(12,33,26,.14);display:grid;grid-template-columns:86px 1fr;gap:12px;align-items:center;cursor:pointer;text-align:left;width:100%; }
-    .id-card-person:hover { transform:translateY(-2px);box-shadow:0 8px 22px rgba(12,33,26,.22);border-color:#facc15; }
-    .id-card-person-photo { width:86px;height:108px;object-fit:cover;border:2px solid #facc15;border-radius:8px;background:#fff; }
-    .id-card-school { grid-column:1/-1;font-size:.62rem;font-weight:800;letter-spacing:.07em;color:#fef08a;text-align:center;border-bottom:1px solid rgba(255,255,255,.25);padding-bottom:7px; }
-    .id-card-name {font-size:.9rem;font-weight:800;line-height:1.2;overflow-wrap:anywhere;}
-    .id-card-meta {font-size:.68rem;color:#e5f4ec;margin-top:5px;overflow-wrap:anywhere;}
-    .id-card-approved {font-size:.58rem;font-weight:800;color:#14532d;background:#bbf7d0;border-radius:99px;padding:3px 7px;display:inline-block;margin-top:7px;}
-
-    .regid-modal { display:none;position:fixed;inset:0;z-index:9999;background:rgba(2,10,7,.82);backdrop-filter:blur(5px);align-items:center;justify-content:center;padding:18px;overflow:auto; }
-    .regid-modal.open { display:flex; }
-    .regid-modal-panel { width:min(100%,470px);max-height:95vh;overflow:auto;background:#fff;border-radius:16px;padding:18px;box-shadow:0 20px 70px rgba(0,0,0,.45); }
-    .regid-modal-head { display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;color:#123b2a;font-weight:800; }
-    .regid-preview-card { width:100%;max-width:320px;aspect-ratio:59/91;margin:0 auto;border:3px solid #14452f;border-radius:12px;padding:10px 12px;text-align:center;background:#fff;color:#0f172a;position:relative;box-shadow:0 0 26px rgba(245,158,11,.4);overflow:hidden;display:flex;flex-direction:column;justify-content:space-between; }
-    .regid-preview-card:before { content:'';position:absolute;inset:0;background:linear-gradient(135deg,rgba(20,69,47,.22) 0%,transparent 38%),linear-gradient(315deg,rgba(245,158,11,.24) 0%,transparent 38%);pointer-events:none;z-index:1; }
-    .regid-watermark { position:absolute;top:50%;left:50%;width:155%;height:155%;background:url('logo.png') center/contain no-repeat;transform:translate(-50%,-50%) rotate(-18deg);opacity:.11;pointer-events:none;z-index:0; }
-    .regid-corner-tl,.regid-corner-br {position:absolute;width:24px;height:24px;z-index:2;}
-    .regid-corner-tl {top:6px;left:6px;border-top:2.5px solid #d97706;border-left:2.5px solid #d97706;}
-    .regid-corner-br {bottom:6px;right:6px;border-bottom:2.5px solid #14452f;border-right:2.5px solid #14452f;}
-    .regid-preview-card > *:not(.regid-watermark):not(.regid-corner-tl):not(.regid-corner-br) {position:relative;z-index:2;}
-    .regid-header {display:flex;justify-content:space-between;align-items:center;width:100%;margin-bottom:2px;}
-    .regid-school {font-size:6.5pt;font-weight:900;color:#14452f;text-align:center;width:100%;letter-spacing:.5px;}
-    .regid-verified {background:#14452f;color:#fef3c7;border:1px solid #f59e0b;font-size:5.5pt;padding:2px 6px;border-radius:4px;font-weight:800;position:absolute;top:10px;right:12px;}
-    .regid-photo {width:82px;height:82px;border-radius:50%;object-fit:cover;border:3px solid #d97706;margin:4px auto;background:#e2e8f0;display:block;}
-    .regid-name {margin:0;font-size:11pt;color:#0b192c;font-weight:900;line-height:1.15;}
-    .regid-role {display:inline-block;background:#14452f;color:#fef3c7;border:1px solid #f59e0b;font-size:6.5pt;padding:1px 10px;border-radius:10px;font-weight:800;margin-top:2px;letter-spacing:1px;}
-    .regid-details {text-align:left;font-size:7.8pt;padding:2px 12px;margin:2px auto;width:90%;}
-    .regid-details p {margin:2px 0;color:#1e293b;font-weight:700;display:flex;justify-content:space-between;gap:6px;}
-    .regid-qr {display:flex;justify-content:center;margin:2px 0;min-height:120px;}
-    .regid-qr img,.regid-qr canvas {width:120px!important;height:120px!important;background:#fff;padding:3px;border-radius:6px;border:2.5px solid #14452f;}
-    .regid-footer {font-size:5.8pt;color:#14452f;font-weight:900;letter-spacing:.5px;margin-top:2px;}
-    .regid-actions {display:flex;gap:8px;justify-content:center;margin-top:14px;}
-    @media print {
-      @page { size:A4 portrait;margin:8mm; }
-      body * { visibility:hidden!important; }
-      #regIdModal.open,#regIdModal.open * { visibility:visible!important; }
-      #regIdModal.open {display:block!important;position:absolute;inset:0;background:#fff;padding:0;overflow:visible;backdrop-filter:none;}
-      .regid-modal-panel {width:100%;max-height:none;overflow:visible;padding:0;border-radius:0;box-shadow:none;}
-      .regid-modal-head,.regid-actions {display:none!important;}
-      .regid-preview-card {width:59mm!important;height:91mm!important;max-width:none;aspect-ratio:auto;margin:0 auto;print-color-adjust:exact;-webkit-print-color-adjust:exact;box-shadow:none;}
-    }
     /* Main Content */
     .main {
       padding: 18px 24px 28px;
@@ -1349,7 +1306,6 @@
     }
 
   </style>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body>
   <!-- Admin Sign In -->
@@ -1447,10 +1403,6 @@
         <button type="button" class="nav-item" data-tab="sections" onclick="switchTab('sections')">
           <span class="nav-left"><span>📚</span><span>Sections</span></span>
           <span class="nav-count">8</span>
-        </button>
-        <button type="button" class="nav-item" data-tab="idcards" onclick="switchTab('idcards'); loadApprovedIdCards()">
-          <span class="nav-left"><span>🪪</span><span>ID Card</span></span>
-          <span class="nav-count" id="idCardCount">0</span>
         </button>
 
         <div class="nav-group-label">Programs</div>
@@ -1761,43 +1713,8 @@
           <div id="sectionsList" class="sections-grid"></div>
         </div>
       </div>
-
-      <div id="tab-idcards" class="tab-view">
-        <section class="panel">
-          <div class="panel-head">
-            <div>
-              <div class="panel-title">🪪 Approved ID Cards</div>
-              <div class="panel-sub">Select a person to preview and print their original Registration ID card. The ID number is hidden in this list.</div>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-light" onclick="loadApprovedIdCards()">↻ Refresh</button>
-            </div>
-          </div>
-          <div class="filter-bar">
-            <div class="filter-left">
-              <input id="idCardSearch" class="input" style="max-width:320px;" type="search" placeholder="Search approved name, course, or role..." oninput="renderIdCards()" />
-              <span class="panel-sub" id="idCardStatus">Loading approved registrations...</span>
-            </div>
-          </div>
-          <div id="idCardGrid" class="id-card-grid"></div>
-        </section>
-      </div>
     </main>
   </section>
-
-  <div class="regid-modal" id="regIdModal" onclick="if(event.target===this) closeRegistrationIdPreview()">
-    <div class="regid-modal-panel">
-      <div class="regid-modal-head"><span>🪪 Registration ID Card Preview</span><button type="button" class="btn btn-light" onclick="closeRegistrationIdPreview()">✕ Close</button></div>
-      <div class="regid-preview-card" id="registrationStyleIdCard">
-        <div class="regid-corner-tl"></div><div class="regid-corner-br"></div><div class="regid-watermark"></div>
-        <div class="regid-header"><span class="regid-school">GATEWAYS INSTITUTE</span><span class="regid-verified">VERIFIED</span></div>
-        <div><img id="regIdPhoto" class="regid-photo" alt="Profile photo"><div><h3 class="regid-name" id="regIdName">Full Name</h3><div class="regid-role" id="regIdRole">STUDENT</div></div></div>
-        <div class="regid-details"><p><span>ID No:</span><strong id="regIdNumber">---</strong></p><p><span id="regIdDeptLabel">Course/Sec:</span><strong id="regIdCourse">---</strong></p><p><span id="regIdExtraLabel">Guardian:</span><strong id="regIdExtra">---</strong></p></div>
-        <div id="regIdQr" class="regid-qr"></div><div class="regid-footer">CHRONOSYNC · GIST ANTIPOLO</div>
-      </div>
-      <div class="regid-actions"><button type="button" class="btn btn-primary" onclick="printRegistrationIdCard()">🖨 Print ID Card</button></div>
-    </div>
-  </div>
 
   <!-- Toast for New Registration / Enrollment Notification -->
   <div id="toastBanner" class="toast-banner">
@@ -2892,86 +2809,6 @@
 
 
 
-    let approvedIdCards = [];
-
-    async function loadApprovedIdCards() {
-      const status = document.getElementById("idCardStatus");
-      if (status) status.textContent = "Loading approved registrations...";
-      try {
-        const response = await fetch("/api/id-cards", { cache: "no-store" });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok || !data.success) {
-          if (response.status === 401) {
-            alert("Your admin session expired. Please log in again.");
-            logout();
-            return;
-          }
-          throw new Error(data.error || "Could not load approved ID cards.");
-        }
-        approvedIdCards = Array.isArray(data.members) ? data.members : [];
-        const count = document.getElementById("idCardCount");
-        if (count) count.textContent = String(approvedIdCards.length);
-        renderIdCards();
-      } catch (error) {
-        if (status) status.textContent = error.message || "Unable to load ID cards.";
-        document.getElementById("idCardGrid").innerHTML = "";
-      }
-    }
-
-    function renderIdCards() {
-      const host = document.getElementById("idCardGrid");
-      if (!host) return;
-      const query = (document.getElementById("idCardSearch")?.value || "").trim().toLowerCase();
-      const rows = approvedIdCards.filter(member =>
-        `${member.fullName || ""} ${member.role || ""} ${member.departmentOrCourse || ""}`.toLowerCase().includes(query)
-      );
-      const status = document.getElementById("idCardStatus");
-      if (status) status.textContent = `${rows.length} approved registration${rows.length === 1 ? "" : "s"} shown`;
-      host.innerHTML = rows.map((member, index) => `
-        <button type="button" class="id-card-person" onclick="openRegistrationIdPreview(${approvedIdCards.indexOf(member)})" aria-label="Preview ID card for ${escapeHtml(member.fullName || 'member')}">
-          <div class="id-card-school">GATEWAYS INSTITUTE OF SCIENCE AND TECHNOLOGY</div>
-          <img class="id-card-person-photo" src="${escapeHtml(member.photo || '')}" alt="Profile photo" onerror="this.src='https://via.placeholder.com/150?text=Photo'">
-          <div><div class="id-card-name">${escapeHtml(member.fullName || "—")}</div><div class="id-card-meta">${escapeHtml(member.role || "Student")}</div><div class="id-card-meta">${escapeHtml(member.departmentOrCourse || "—")}</div><span class="id-card-approved">APPROVED · VERIFIED</span></div>
-        </button>`).join("") || `<div class="panel-sub" style="grid-column:1/-1;padding:18px;text-align:center;">No approved registrations match your search.</div>`;
-    }
-
-    function openRegistrationIdPreview(index) {
-      const member = approvedIdCards[index];
-      if (!member) return;
-      const isStudent = String(member.role || "Student").toLowerCase() === "student";
-      document.getElementById("regIdPhoto").src = member.photo || "";
-      document.getElementById("regIdName").textContent = member.fullName || "Full Name";
-      document.getElementById("regIdRole").textContent = String(member.role || "Student").toUpperCase();
-      document.getElementById("regIdNumber").textContent = member.memberId || "---";
-      document.getElementById("regIdDeptLabel").textContent = isStudent ? "Course/Sec:" : "Department:";
-      document.getElementById("regIdCourse").textContent = member.departmentOrCourse || "---";
-      document.getElementById("regIdExtraLabel").textContent = isStudent ? "Guardian:" : "Subjects:";
-      const subjectList = Array.isArray(member.subjects) ? member.subjects : [];
-      document.getElementById("regIdExtra").textContent = isStudent ? (member.guardianContact || "N/A") : `${subjectList.length} Subject(s)`;
-      const qr = document.getElementById("regIdQr");
-      qr.innerHTML = "";
-      if (member.memberId && window.QRCode) new QRCode(qr, { text: String(member.memberId), width: 140, height: 140 });
-      document.getElementById("regIdModal").classList.add("open");
-    }
-
-    function closeRegistrationIdPreview() {
-      document.getElementById("regIdModal")?.classList.remove("open");
-    }
-
-    function printRegistrationIdCard() {
-      if (!document.getElementById("regIdQr").children.length) {
-        alert("The QR code is not ready yet. Please wait and try again.");
-        return;
-      }
-      window.print();
-    }
-
-    function escapeHtml(value) {
-      return String(value == null ? "" : value).replace(/[&<>"']/g, ch => ({
-        "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
-      }[ch]));
-    }
-
     function switchTab(tab) {
       document.querySelectorAll(".nav-item[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
       document.querySelectorAll(".tab-view").forEach((v) => v.classList.toggle("active", v.id === `tab-${tab}`));
@@ -2982,8 +2819,7 @@
         teachers: "Teacher Log History",
         enrolled: "Master Enrolled Roster",
         faculty: "Teachers Directory",
-        sections: "Sections",
-        idcards: "ID Card"
+        sections: "Sections"
       };
       document.getElementById("topbarTitle").textContent = titles[tab] || "Home Dashboard";
       if (tab === "home") {
@@ -3559,7 +3395,6 @@
       renderFaculty();
       renderSections(dayData.members);
       renderNotifications();
-      if (document.getElementById("tab-idcards")?.classList.contains("active")) loadApprovedIdCards();
     }
 
     setInterval(loadAllData, 8000);
